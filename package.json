@@ -1,0 +1,9 @@
+{
+  "name": "trustbox",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@10.0.0",
+  "scripts": {
+    "check:contracts": "node --input-type=module -e \"console.log('contracts skeleton ready')\""
+  }
+}

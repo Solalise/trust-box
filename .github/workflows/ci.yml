@@ -1,0 +1,23 @@
+name: Skeleton validation
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check workspace metadata
+        run: node --version && npm run check:contracts
+      - name: Compile FastAPI source
+        run: python -m compileall apps/api/app

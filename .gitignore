@@ -1,0 +1,23 @@
+# JavaScript
+node_modules/
+.next/
+dist/
+coverage/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# Environment and secrets
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Editor and OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
