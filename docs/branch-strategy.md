@@ -52,6 +52,8 @@ git switch -c feat/upload-encryption
 4. API·DB·암호 포맷·환경 변수 영향 여부
 5. 남은 통합 작업 또는 위험 요소
 
+PowerShell에서 GitHub CLI를 쓸 때는 `--body "...\n..."`처럼 작성하지 않는다. `\n`이 줄바꿈으로 변환되지 않고 본문에 그대로 표시된다. 실제 Markdown 줄바꿈을 유지하려면 here-string 또는 `--body-file`을 사용한다.
+
 병합 조건은 다음과 같다.
 
 - 최소 1명의 팀원 리뷰와 PM 승인이 필요하다.
