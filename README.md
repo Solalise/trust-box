@@ -31,6 +31,7 @@ tests/                       기능별·E2E 테스트
 2. `.env.example`을 참고해 개인 로컬 환경을 구성합니다. 실제 운영 비밀값은 넣지 않습니다.
 3. 작업 전 [AGENTS.md](./AGENTS.md)의 코드 소유권·암호화 규칙을 따릅니다.
 4. 모든 구현은 기능 브랜치에서 PR로 올립니다. `main` 직접 push는 금지합니다.
+5. [브랜치·PR 운영 전략](./docs/branch-strategy.md)의 `feat/* → develop → main` 흐름을 따릅니다.
 
 ## 초기 검증 명령
 
