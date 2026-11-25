@@ -6,6 +6,26 @@
 - 사용자당 RSA-PSS 3072비트 키쌍 1개: 매니페스트 서명·검증 전용
 - 파일당 AES-256-GCM FEK 1개: 파일 청크 암복호화 전용
 
+## 개인키 번들
+
+가입 직후 브라우저는 각 개인키를 PKCS#8로 내보내 하나의 JSON payload로 묶는다. 이 payload는 PBKDF2-HMAC-SHA-256(초기 600,000회, salt 16바이트)으로 파생한 AES-256-GCM KEK로만 암호화한다.
+
+```json
+{
+  "formatVersion": 1,
+  "kdf": {
+    "algorithm": "PBKDF2",
+    "hash": "SHA-256",
+    "iterations": 600000,
+    "salt": "base64"
+  },
+  "iv": "base64-12-byte-iv",
+  "ciphertext": "base64-ciphertext-and-gcm-tag"
+}
+```
+
+API와 DB는 이 객체를 불투명한 암호문으로 취급하며 개인키·비밀번호·KEK를 복호화하거나 로그에 남기지 않는다.
+
 ## 파일 매니페스트 최소 필드
 
 ```json
