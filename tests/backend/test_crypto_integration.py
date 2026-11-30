@@ -96,3 +96,53 @@ def test_inconsistent_sizes_rejected(size,count):
 @pytest.mark.parametrize("size,count",[(True,1),(1,True),("1",1),(1.0,1)])
 def test_noninteger_upload_sizes_rejected(size,count):
     with pytest.raises(ValidationError): UploadRequest(plainSize=size,chunkCount=count)
+
+
+def test_duplicate_chunk_nonce_is_rejected(crypto_keys):
+    payload,*_=fixture_payload(crypto_keys)
+    manifest=payload["manifest"]
+    manifest.update(plainSize=8388609,chunkCount=2)
+    duplicate={**manifest["chunks"][0],"index":1}
+    manifest["chunks"].append(duplicate)
+    with pytest.raises(ValidationError,match="Repeated GCM nonce"):
+        CompleteRequest(**payload)
+
+
+def test_gcm_library_does_not_enforce_nonce_uniqueness():
+    # A controlled demonstration on synthetic data, not an attack on user files.
+    aes=AESGCM(AESGCM.generate_key(bit_length=256))
+    nonce=os.urandom(12)
+    first,second=b"synthetic-first!",b"synthetic-other!"
+    c1,c2=aes.encrypt(nonce,first,None),aes.encrypt(nonce,second,None)
+    assert bytes(a^b for a,b in zip(c1[:-16],c2[:-16])) == bytes(a^b for a,b in zip(first,second))
+
+
+@pytest.mark.parametrize("target",["metadata","ciphertext_hash"])
+def test_rewriting_hash_and_manifest_cannot_replace_signature(crypto_keys,target):
+    payload,jwk,*_=fixture_payload(crypto_keys)
+    if target == "metadata":
+        payload["metadataEnvelope"]["ciphertext"]=b64(b"x"*32)
+        payload["manifest"]["metadataSha256"]=b64(hashlib.sha256(canonical(payload["metadataEnvelope"])).digest())
+    else:
+        payload["manifest"]["chunks"][0]["cipherSha256"]=b64(hashlib.sha256(b"tampered synthetic data").digest())
+    payload["manifestBytes"]=b64(canonical(payload["manifest"]))
+    with pytest.raises(ApiError): verify_completion(CompleteRequest(**payload),jwk)
+
+
+def test_each_recipient_gets_own_oaep_envelope(crypto_keys):
+    payload,_,fek,_,oaep=fixture_payload(crypto_keys)
+    alice_envelope=base64.b64decode(payload["encryptedFek"])
+    bob_envelope=crypto_keys[2].public_key().encrypt(fek,oaep)
+    assert alice_envelope != bob_envelope
+    assert crypto_keys[1].decrypt(alice_envelope,oaep) == fek
+    assert crypto_keys[2].decrypt(bob_envelope,oaep) == fek
+    with pytest.raises(ValueError): crypto_keys[1].decrypt(bob_envelope,oaep)
+    changed=bytes([bob_envelope[0]^1])+bob_envelope[1:]
+    with pytest.raises(ValueError): crypto_keys[2].decrypt(changed,oaep)
+
+
+def test_single_bit_signature_change_is_rejected(crypto_keys):
+    payload,jwk,*_=fixture_payload(crypto_keys)
+    original=base64.b64decode(payload["signature"])
+    payload["signature"]=b64(original[:-1]+bytes([original[-1]^1]))
+    with pytest.raises(ApiError): verify_completion(CompleteRequest(**payload),jwk)
