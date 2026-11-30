@@ -203,7 +203,9 @@ async def run():
             if recipient:
                 body["p_recipient_user_id"] = users[recipient]
             if grant:
-                body.update(p_encrypted_fek=FEK, p_recipient_key_version="step55-bob-v1")
+                keyrings = await rows("Bob", "user_keyrings", user_id="eq." + users["Bob"])
+                check(len(keyrings) == 1, "Register Bob's dedicated test keyring before grant")
+                body.update(p_encrypted_fek=FEK, p_recipient_key_version=keyrings[0]["key_version"])
             return await request(who, "POST", "rpc/" + name, json=body)
 
         async def roster():
