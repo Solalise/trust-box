@@ -40,6 +40,49 @@ export interface FileManifest {
   chunkCount: number;
   chunks: EncryptedChunkManifestEntry[];
   signingKeyId: string;
+  /** Backend integration proposal: SHA-256 of canonical metadata envelope. */
+  metadataSha256: Base64;
+}
+
+export interface UploadRequest {
+  plainSize: number;
+  chunkSize: 8388608;
+  chunkCount: number;
+}
+
+export interface MetadataEnvelope { iv: Base64; ciphertext: Base64 }
+export interface UploadCompleteRequest {
+  manifest: FileManifest;
+  manifestBytes: Base64;
+  signature: Base64;
+  encryptedFek: Base64;
+  recipientKeyVersion: string;
+  metadataEnvelope: MetadataEnvelope;
+}
+
+export interface UploadSessionResponse {
+  fileId: string;
+  uploadId: string;
+  expiresAt: string;
+  expiresIn: number;
+  chunks: { index: number; url: string; headers: Record<string, string> }[];
+}
+
+export interface FileListItem {
+  fileId: string;
+  ownerId: string;
+  status: "ready";
+  plainSize: number;
+  createdAt: string;
+}
+
+export interface DownloadResponse extends UploadCompleteRequest {
+  fileId: string;
+  signerUserId: string;
+  signerKeyVersion: string;
+  signingPublicKeyJwk: JsonWebKey;
+  expiresIn: number;
+  chunks: { index: number; url: string }[];
 }
 
 export interface FilePermissionEnvelope {
