@@ -36,7 +36,7 @@ def test_url_namespace(key, upload):
         R2Storage(settings()).presign(key, upload=upload)
 
 
-@pytest.mark.parametrize("endpoint", ["http://test.r2.cloudflarestorage.com", "https://evil.example", "https://test.r2.cloudflarestorage.com/x"])
+@pytest.mark.parametrize("endpoint", ["http://test.r2.cloudflarestorage.com", "https://evil.example", "https://test.r2.cloudflarestorage.com/x", "https://test.r2.cloudflarestorage.com:bad"])
 def test_remote_endpoint_rejected(endpoint):
     config = settings()
     config.r2_endpoint = endpoint
@@ -81,3 +81,36 @@ def test_seal_rejects_size_or_digest(size,digest):
 def test_missing_object_is_not_completion():
     with pytest.raises(ApiError):
         R2Storage(settings(), Objects()).head("missing")
+
+
+def test_staging_replacement_during_copy_conflicts():
+    client=Objects()
+    def copy(**kwargs):
+        raise ClientError({"Error":{"Code":"PreconditionFailed"}},"CopyObject")
+    client.copy_object=copy
+    with pytest.raises(ApiError) as exc:
+        R2Storage(settings(),client).seal("staging/test/0","sealed/test/0",10,hashlib.sha256(b"ciphertext").digest())
+    assert exc.value.code == ErrorCode.CONFLICT
+
+
+def test_cleanup_storage_uses_scoped_pagination_and_explicit_deletes():
+    from botocore.stub import Stubber
+    storage=R2Storage(settings())
+    with Stubber(storage.client) as stub:
+        stub.add_response("list_objects_v2",{"IsTruncated":True,"NextContinuationToken":"next",
+            "Contents":[{"Key":"staging/test/0"}]},{"Bucket":"test","Prefix":"staging/test/"})
+        stub.add_response("list_objects_v2",{"IsTruncated":False,"Contents":[{"Key":"staging/test/1"}]},
+            {"Bucket":"test","Prefix":"staging/test/","ContinuationToken":"next"})
+        assert list(storage.list_keys("staging/test/")) == ["staging/test/0","staging/test/1"]
+        stub.add_response("delete_objects",{}, {"Bucket":"test","Delete":{"Objects":[{"Key":"staging/test/0"}],"Quiet":True}})
+        storage.delete_keys(["staging/test/0"])
+        stub.assert_no_pending_responses()
+
+
+def test_partial_object_delete_failure_is_not_success():
+    from botocore.stub import Stubber
+    storage=R2Storage(settings())
+    with Stubber(storage.client) as stub:
+        stub.add_response("delete_objects",{"Errors":[{"Key":"staging/test/0","Code":"AccessDenied"}]})
+        with pytest.raises(ApiError) as exc: storage.delete_keys(["staging/test/0"])
+    assert exc.value.code == ErrorCode.UPSTREAM_UNAVAILABLE

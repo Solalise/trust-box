@@ -68,6 +68,39 @@ class R2Storage:
                 body.close()
             if total != size or actual.digest() != digest:
                 raise ApiError(ErrorCode.CONFLICT)
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") in {"PreconditionFailed", "412"}:
+                raise ApiError(ErrorCode.CONFLICT) from None
+            raise ApiError(ErrorCode.UPSTREAM_UNAVAILABLE) from None
+        except BotoCoreError:
+            raise ApiError(ErrorCode.UPSTREAM_UNAVAILABLE) from None
+
+    def list_keys(self, prefix):
+        """Maintenance only; never exposes bucket listings to user endpoints."""
+        if not prefix.startswith(("staging/", "sealed/")) or not prefix.endswith("/"):
+            raise ValueError("Invalid cleanup prefix")
+        try:
+            pages = self.client.get_paginator("list_objects_v2").paginate(Bucket=self.bucket, Prefix=prefix)
+            for page in pages:
+                for entry in page.get("Contents", []):
+                    key = entry["Key"]
+                    if not key.startswith(prefix):
+                        raise ApiError(ErrorCode.UPSTREAM_UNAVAILABLE)
+                    yield key
+        except (BotoCoreError, ClientError, KeyError, TypeError):
+            raise ApiError(ErrorCode.UPSTREAM_UNAVAILABLE) from None
+
+    def delete_keys(self, keys):
+        """Delete only explicit keys from an authorized cleanup plan."""
+        if not keys:
+            return
+        if len(keys) > 1000 or any(not key.startswith(("staging/", "sealed/")) for key in keys):
+            raise ValueError("Invalid cleanup keys")
+        try:
+            result = self.client.delete_objects(Bucket=self.bucket,
+                Delete={"Objects": [{"Key": key} for key in keys], "Quiet": True})
+            if result.get("Errors"):
+                raise ApiError(ErrorCode.UPSTREAM_UNAVAILABLE)
         except (BotoCoreError, ClientError):
             raise ApiError(ErrorCode.UPSTREAM_UNAVAILABLE) from None
 

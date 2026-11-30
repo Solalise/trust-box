@@ -63,19 +63,31 @@ async def get_user_data_api(
         yield client
 
 
-async def finalize_verified_upload(settings: Settings, payload: dict):
+async def finalize_verified_upload(settings: Settings, payload: dict, *, transport=None):
     """Privileged capability used ONLY after user authorization and R2 verification.
 
     No table access, arbitrary resource, or user-supplied RPC name is accepted.
     """
+    result = await server_rpc(settings, "finalize_verified_upload", payload, transport=transport)
+    if (not isinstance(result, dict) or result.get("status") != "ready"
+            or result.get("fileId") != payload["p_payload"]["manifest"]["fileId"]):
+        raise ApiError(ErrorCode.UPSTREAM_UNAVAILABLE)
+    return result
+
+
+async def server_rpc(settings: Settings, name: str, payload: dict, *, transport=None):
+    """Server-only allowlist. Never available as a user-selected API resource."""
+    if name not in {"finalize_verified_upload", "list_upload_cleanup_candidates", "claim_upload_cleanup"}:
+        raise ValueError("Invalid server capability")
     if not settings.supabase_service_role_key:
         raise ApiError(ErrorCode.UPSTREAM_UNAVAILABLE)
+    settings.require_database()
     key = settings.supabase_service_role_key.get_secret_value()
     try:
         async with httpx.AsyncClient(timeout=settings.http_timeout_seconds,
-                follow_redirects=False, trust_env=False) as client:
+                follow_redirects=False, trust_env=False, transport=transport) as client:
             response = await client.post(
-                settings.supabase_url.rstrip("/") + "/rest/v1/rpc/finalize_verified_upload",
+                settings.supabase_url.rstrip("/") + "/rest/v1/rpc/" + name,
                 headers={"apikey": key, "Authorization": "Bearer " + key}, json=payload)
             if response.status_code == 409:
                 raise ApiError(ErrorCode.CONFLICT)

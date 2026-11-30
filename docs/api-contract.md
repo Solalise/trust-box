@@ -63,14 +63,42 @@ RLS에 가려진 파일과 존재하지 않는 파일은 404다. 권한 회수�
 공유 클라이언트는 Supabase `get_recipient_public_key(p_user_id)` RPC에서 수신자의 공개키와
 버전을 조회해 브라우저에서 FEK를 래핑한다. 개인키 번들은 타인에게 공개하지 않는다.
 
-일반 DB 작업은 사용자 JWT/RLS를 사용한다. **완료 커밋 RPC만** 서버의
+일반 DB 작업은 사용자 JWT/RLS를 사용한다. **완료 커밋 및 별도 정리 명령의 고정 RPC만** 서버의
 `SUPABASE_SERVICE_ROLE_KEY`로 호출한다. 이 키는 브라우저에 제공하지 않는다.
 마이그레이션 202611300001은 PM/B 리뷰 후 테스트 DB에 먼저 적용해야 한다.
 R2는 비공개 버킷을 유지하고 브라우저 origin에 대한 PUT/GET CORS가 필요하다.
 API의 `CORS_ORIGINS`는 허용할 프론트엔드 origin의 JSON 배열로 설정한다.
-복사 후 실패하거나 경쟁 완료에서 패한 객체 및 만료 세션의 staging 객체는 남을 수 있다.
-자동 삭제는 구현하지 않았으며 배포 담당자가 보존 기간/정리 정책을 결정해야 한다.
+복사 후 실패하거나 경쟁 완료에서 패한 객체 및 만료 세션의 staging 객체는 별도 정리 명령으로 제거한다.
+정상 파일의 DB 참조 객체는 유지하며, 세션은 최소 5분의 PUT URL 만료 여유를 둔다.
+정리 명령은 HTTP API로 노출하지 않는다. DB 장애/완료 응답 유실만으로 객체를 즉시 삭제하지 않는다.
 
 실행: `python -m pip install -e "./apps/api[test]"`,
 `python -m uvicorn app.main:app --app-dir apps/api`.
 검증: `python -m pytest tests/backend -q`.
+
+## DB 배포 영향 및 잔여 객체 정리
+
+`202611300001_add_share_upload_api.sql`은 기존 RLS 마이그레이션 및 PM의
+`user_keyrings` 이후에 적용한다. 추가 컬럼은 `files.signing_public_key_jwk`,
+`upload_sessions.completion_fingerprint`이다. 업로드 생성·서버 완료·수신자 공개키 RPC와
+키 교체/FEK 버전 검사 트리거를 추가한다. 기존 데이터 삭제나 초기화는 없다.
+적용 후 키링 공개키 교체는 거절되므로 PM의 키 이력 설계와 함께 리뷰해야 한다.
+기존 ready 파일의 공개키 스냅샷은 자동 역산하지 않는다. 배포 전 관리자는 다음을 읽기 전용으로 확인한다:
+`select count(*) from public.files where status='ready' and signing_public_key_jwk is null;`
+
+`202611300002_add_share_upload_cleanup.sql`은 정리 대상 조회·세션 잠금 RPC 두 개를 추가한다.
+일반 사용자/anon은 실행할 수 없다. SQL 적용 자체는 행/객체를 삭제하거나 세션 상태를 바꾸지 않는다.
+실제 공유 DB 적용은 PM/B 리뷰 및 테스트 프로젝트 확인 후 별도로 수행한다.
+
+정리 명령은 `apps/api`에서 `python -m app.cleanup --limit 100`으로 dry-run한다.
+`--limit`은 페이지 크기이며 모든 페이지를 순회한다. 명시적인 `--apply` 실행 시에만
+만료 세션을 잠금 후 expired로 전환하고 미참조 객체를 삭제한다. 이후 완료 트랜잭션은 거절된다.
+completed 세션은 완료 후 5분이 지난 뒤 staging 및 경쟁 시도 잔여 객체만 정리한다.
+정상 `file_chunks.object_key`는 보존한다. 실패 후 재실행 가능하며 DB 레코드는 삭제하지 않는다.
+스케줄러 등록 및 실제 버킷 삭제 실행은 자동 수행하지 않는다.
+
+로컬 실제 PostgreSQL 엔진 검증: `npm ci --prefix tests/db`, `node tests/db/postgres.test.mjs`.
+이 테스트는 메모리 DB에 auth 함수/역할을 구성하고 마이그레이션과 RLS를 실제 실행한다.
+호스팅 Supabase Auth/PostgREST 및 여러 DB 연결의 잠금 스트레스 테스트는 대체하지 않는다.
+전체 pytest는 설치되어 있는 경우 이 DB 테스트와 PM 키링 모듈의 Web Crypto 호환성 검사도 실행한다.
+Node/TypeScript/PGlite가 없으면 해당 검사는 skip으로 표시되며 외부 환경 완료로 간주하지 않는다.
