@@ -46,3 +46,18 @@ PM만 공용 접점인 `packages/contracts/`, FastAPI router 등록, 루트 설�
 - [ ] 비밀값이나 실제 계정 식별자를 커밋하지 않았는가?
 - [ ] 암호 관련 PR은 C + PM, DB/RLS/API PR은 B + PM 검토를 받았는가?
 - [ ] 최소 1명 팀원 리뷰와 PM 승인을 받았는가?
+
+## 6. GitHub CLI 본문 형식
+
+- PR·Issue 본문은 GitHub-Flavored Markdown으로 작성하고 생성 직후 렌더링을 확인한다.
+- PowerShell에서 `gh pr create --body "...\n..."`처럼 `\n`을 넣지 않는다. PowerShell은 이를 줄바꿈이 아닌 문자 그대로 전달한다.
+- PowerShell에서는 here-string 또는 `--body-file`을 사용한다. 예시는 다음과 같다.
+
+```powershell
+$trustboxPrBody = @'
+## 목적
+
+- 실제 Markdown 목록
+'@
+gh pr create --base develop --title "feat: 제목" --body $trustboxPrBody
+```

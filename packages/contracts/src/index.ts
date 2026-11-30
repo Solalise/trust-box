@@ -11,6 +11,21 @@ export interface PublicKeyBundle {
   keyVersion: string;
 }
 
+export interface KeyDerivationParameters {
+  algorithm: "PBKDF2";
+  hash: "SHA-256";
+  iterations: number;
+  salt: Base64;
+}
+
+/** Opaque to the API: the private keys are encrypted in the browser. */
+export interface EncryptedPrivateKeyBundle {
+  formatVersion: 1;
+  kdf: KeyDerivationParameters;
+  iv: Base64;
+  ciphertext: Base64;
+}
+
 export interface EncryptedChunkManifestEntry {
   index: number;
   iv: Base64;
