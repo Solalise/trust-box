@@ -21,9 +21,9 @@ def binary(value: str, length: int | None = None) -> bytes:
 
 
 class UploadRequest(ApiModel):
-    plain_size: int = Field(ge=0, le=8388608 * 10000)
+    plain_size: int = Field(strict=True, ge=0, le=8388608 * 10000)
     chunk_size: Literal[8388608] = 8388608
-    chunk_count: int = Field(ge=0, le=10000)
+    chunk_count: int = Field(strict=True, ge=0, le=10000)
 
     @model_validator(mode="after")
     def sizes(self):
@@ -33,7 +33,7 @@ class UploadRequest(ApiModel):
 
 
 class Chunk(ApiModel):
-    index: int = Field(ge=0)
+    index: int = Field(strict=True, ge=0)
     iv: str
     cipher_sha256: str
 

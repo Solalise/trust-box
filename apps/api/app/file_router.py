@@ -105,7 +105,7 @@ async def download(file_id: UUID, user: CurrentUser = Depends(get_current_user),
         head = await run_in_threadpool(storage.head, chunk["object_key"])
         if head["ContentLength"] != chunk["cipher_size"]:
             raise ApiError(ErrorCode.CONFLICT)
-    await one(db, "file_permissions", file_id=f"eq.{file_id}", user_id=f"eq.{user.user_id}", revoked_at="is.null")
+    permission = await one(db, "file_permissions", file_id=f"eq.{file_id}", user_id=f"eq.{user.user_id}", revoked_at="is.null")
     import base64
     def b64(value):
         return base64.b64encode(bytes.fromhex(value[2:])).decode()

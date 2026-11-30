@@ -38,11 +38,15 @@ class Settings(BaseSettings):
         if not all((self.r2_endpoint, self.r2_bucket, self.r2_access_key_id,
                     self.r2_secret_access_key)):
             raise ConfigurationError("R2 storage is not configured")
-        parsed = urlsplit(self.r2_endpoint)
+        try:
+            parsed = urlsplit(self.r2_endpoint)
+            port = parsed.port
+        except ValueError:
+            raise ConfigurationError("Invalid R2 endpoint") from None
         if (parsed.scheme != "https" or not parsed.hostname
                 or not parsed.hostname.endswith(".r2.cloudflarestorage.com")
                 or parsed.username or parsed.password or parsed.query or parsed.fragment
-                or parsed.path not in {"", "/"} or parsed.port not in {None, 443}):
+                or parsed.path not in {"", "/"} or port not in {None, 443}):
             raise ConfigurationError("Invalid R2 endpoint")
 
     @model_validator(mode="after")

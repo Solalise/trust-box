@@ -91,3 +91,8 @@ def test_chunk_counts(size,count):
 @pytest.mark.parametrize("size,count", [(0,1),(1,0),(-1,0),(8388609,1)])
 def test_inconsistent_sizes_rejected(size,count):
     with pytest.raises(ValidationError): UploadRequest(plainSize=size,chunkCount=count)
+
+
+@pytest.mark.parametrize("size,count",[(True,1),(1,True),("1",1),(1.0,1)])
+def test_noninteger_upload_sizes_rejected(size,count):
+    with pytest.raises(ValidationError): UploadRequest(plainSize=size,chunkCount=count)

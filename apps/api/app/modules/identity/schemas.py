@@ -1,6 +1,6 @@
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 def to_camel(value: str) -> str:
@@ -35,6 +35,13 @@ class KeyringUpsertRequest(CamelCaseModel):
     signing_public_key_jwk: dict[str, Any]
     encrypted_private_key_bundle: EncryptedPrivateKeyBundle
     key_version: str = Field(default="v1", min_length=1, max_length=64)
+
+    @field_validator("key_version")
+    @classmethod
+    def nonempty_version(cls, value):
+        if not value.strip():
+            raise ValueError("Empty key version")
+        return value
 
 
 class KeyringResponse(CamelCaseModel):

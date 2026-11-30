@@ -56,7 +56,7 @@ def test_keyring_store_and_read_own_bundle(keyring_api,crypto_keys):
     assert client.get("/v1/keyring/me").json() == response.json()
 
 
-@pytest.mark.parametrize("change",["private","sameKey","iv","salt","plaintext","userId","keyOps"])
+@pytest.mark.parametrize("change",["private","sameKey","iv","salt","plaintext","userId","keyOps","emptyVersion"])
 def test_invalid_keyring_never_persisted(keyring_api,crypto_keys,change):
     client,db,user = keyring_api
     data = payload(crypto_keys)
@@ -67,6 +67,7 @@ def test_invalid_keyring_never_persisted(keyring_api,crypto_keys,change):
     if change == "plaintext": data["privateKey"] = "not-allowed"
     if change == "userId": data["userId"] = str(uuid4())
     if change == "keyOps": data["signingPublicKeyJwk"]["key_ops"] = ["sign"]
+    if change == "emptyVersion": data["keyVersion"] = "  "
     assert client.post("/v1/keyring",json=data).status_code == 422
     assert db.row is None
 

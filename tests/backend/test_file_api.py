@@ -157,6 +157,73 @@ def test_missing_file_and_invalid_request(api):
     assert client.post("/v1/uploads",json={"plainSize":9,"chunkCount":0}).status_code == 422
 
 
+def test_regrant_during_storage_check_returns_latest_envelope(api,crypto_keys,monkeypatch):
+    from app.infrastructure.storage import get_storage
+    client,db,objects=api
+    session,payload,*_=prepare(client,db,objects,crypto_keys)
+    assert client.post(f"/v1/uploads/{session['uploadId']}/complete",json=payload).status_code == 200
+    storage=app.dependency_overrides[get_storage]()
+    original=storage.head
+    latest="\\x"+"55"*384
+    def update_envelope(key):
+        result=original(key)
+        db.tables["file_permissions"][0]["encrypted_fek"]=latest
+        return result
+    monkeypatch.setattr(storage,"head",update_envelope)
+    response=client.get(f"/v1/files/{session['fileId']}/download")
+    assert response.status_code == 200,response.text
+    assert response.json()["encryptedFek"] == base64.b64encode(bytes.fromhex(latest[2:])).decode()
+
+
+def test_revoke_during_storage_check_prevents_url_batch(api,crypto_keys,monkeypatch):
+    from app.infrastructure.storage import get_storage
+    client,db,objects=api
+    session,payload,*_=prepare(client,db,objects,crypto_keys)
+    assert client.post(f"/v1/uploads/{session['uploadId']}/complete",json=payload).status_code == 200
+    storage=app.dependency_overrides[get_storage]()
+    original=storage.head
+    def revoke_during_head(key):
+        result=original(key)
+        db.tables["file_permissions"][0]["revoked_at"]="revoked"
+        return result
+    monkeypatch.setattr(storage,"head",revoke_during_head)
+    monkeypatch.setattr(storage,"presign",lambda *args,**kwargs:pytest.fail("URL issued after revocation"))
+    assert client.get(f"/v1/files/{session['fileId']}/download").status_code == 404
+
+
+@pytest.mark.parametrize("conflicting",[False,True])
+def test_overlapping_completion_copies_have_one_committed_winner(api,crypto_keys,monkeypatch,conflicting):
+    # API/storage concurrency with a transactional finalizer double. PostgreSQL
+    # semantics are tested separately; this is not a multi-connection lock test.
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier, Lock
+    client,db,objects=api
+    session,payload,*_=prepare(client,db,objects,crypto_keys)
+    barrier,lock=Barrier(2),Lock()
+    def copy_snapshot(**kwargs):
+        objects.objects[kwargs["Key"]]=objects.objects[kwargs["CopySource"]["Key"]]
+        barrier.wait(timeout=10)
+    monkeypatch.setattr(objects,"copy_object",copy_snapshot)
+    async def transactional_finalize(settings,data):
+        with lock:
+            saved=db.tables["upload_sessions"][0]
+            if saved["status"] == "completed":
+                if saved["completion_fingerprint"] != data["p_fingerprint"]:
+                    raise ApiError(ErrorCode.CONFLICT)
+                return {"fileId":session["fileId"],"status":"ready"}
+            return await db.finalize(settings,data)
+    monkeypatch.setattr("app.file_router.finalize_verified_upload",transactional_finalize)
+    other=copy.deepcopy(payload)
+    if conflicting: other["encryptedFek"]=base64.b64encode(b"x"*384).decode()
+    path=f"/v1/uploads/{session['uploadId']}/complete"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results=list(pool.map(lambda value:client.post(path,json=value),[payload,other]))
+    assert sorted(r.status_code for r in results) == ([200,409] if conflicting else [200,200])
+    assert len(db.tables["file_chunks"]) == 1
+    assert len(db.tables["file_permissions"]) == 1
+    assert len([key for key in objects.objects if key.startswith("sealed/")]) == 2
+
+
 @pytest.mark.parametrize("method,path",[("post","/v1/keyring"),("get","/v1/keyring/me"),
     ("post","/v1/uploads"),("post",f"/v1/uploads/{uuid4()}/complete"),("get","/v1/files"),
     ("get",f"/v1/files/{uuid4()}/download"),("post",f"/v1/files/{uuid4()}/permissions"),
