@@ -27,6 +27,23 @@ class Settings(BaseSettings):
     jwt_audience: str = "authenticated"
     jwt_algorithms: list[Literal["RS256", "ES256"]] = Field(default_factory=lambda: ["RS256", "ES256"])
     http_timeout_seconds: float = Field(default=5.0, gt=0, le=60)
+    r2_endpoint: str | None = Field(default=None, repr=False)
+    r2_bucket: str | None = None
+    r2_access_key_id: SecretStr | None = None
+    r2_secret_access_key: SecretStr | None = None
+    r2_url_ttl_seconds: int = Field(default=120, ge=1, le=300)
+    supabase_service_role_key: SecretStr | None = None
+
+    def require_storage(self):
+        if not all((self.r2_endpoint, self.r2_bucket, self.r2_access_key_id,
+                    self.r2_secret_access_key)):
+            raise ConfigurationError("R2 storage is not configured")
+        parsed = urlsplit(self.r2_endpoint)
+        if (parsed.scheme != "https" or not parsed.hostname
+                or not parsed.hostname.endswith(".r2.cloudflarestorage.com")
+                or parsed.username or parsed.password or parsed.query or parsed.fragment
+                or parsed.path not in {"", "/"} or parsed.port not in {None, 443}):
+            raise ConfigurationError("Invalid R2 endpoint")
 
     @model_validator(mode="after")
     def validate_configuration(self):
