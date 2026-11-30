@@ -1,0 +1,93 @@
+import base64
+import copy
+import hashlib
+import json
+import os
+from uuid import uuid4
+
+import jwt
+import pytest
+from cryptography.exceptions import InvalidSignature, InvalidTag
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import rsa, padding
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from pydantic import ValidationError
+
+from app.core.crypto import canonical, verify_completion
+from app.core.file_models import CompleteRequest, UploadRequest
+from app.core.errors import ApiError
+
+
+def b64(data):
+    return base64.b64encode(data).decode()
+
+
+@pytest.fixture(scope="module")
+def crypto_keys():
+    return [rsa.generate_private_key(public_exponent=65537, key_size=3072) for _ in range(3)]
+
+
+def fixture_payload(keys, file_id=None):
+    signer, alice, bob = keys
+    fek = AESGCM.generate_key(bit_length=256)
+    iv, meta_iv = os.urandom(12), os.urandom(12)
+    ciphertext = AESGCM(fek).encrypt(iv, b"test file", None)
+    envelope = {"iv": b64(meta_iv), "ciphertext": b64(AESGCM(fek).encrypt(meta_iv,b'{"name":"test"}',None))}
+    manifest = {"formatVersion":1,"fileId":str(file_id or uuid4()),"plainSize":9,"chunkSize":8388608,
+        "chunkCount":1,"chunks":[{"index":0,"iv":b64(iv),"cipherSha256":b64(hashlib.sha256(ciphertext).digest())}],
+        "signingKeyId":"v1","metadataSha256":b64(hashlib.sha256(canonical(envelope)).digest())}
+    raw = canonical(manifest)
+    oaep = padding.OAEP(mgf=padding.MGF1(hashes.SHA256()),algorithm=hashes.SHA256(),label=None)
+    payload = {"manifest":manifest,"manifestBytes":b64(raw),"metadataEnvelope":envelope,
+        "signature":b64(signer.sign(raw,padding.PSS(mgf=padding.MGF1(hashes.SHA256()),salt_length=32),hashes.SHA256())),
+        "encryptedFek":b64(alice.public_key().encrypt(fek,oaep)),"recipientKeyVersion":"v1"}
+    jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(signer.public_key()))
+    return payload, jwk, fek, ciphertext, oaep
+
+
+def test_real_crypto_share_and_decrypt(crypto_keys):
+    payload,jwk,fek,ciphertext,oaep = fixture_payload(crypto_keys)
+    assert verify_completion(CompleteRequest(**payload),jwk) == hashlib.sha256(base64.b64decode(payload["manifestBytes"])).digest()
+    bob = crypto_keys[2]
+    wrapped = bob.public_key().encrypt(fek,oaep)
+    restored = bob.decrypt(wrapped,oaep)
+    assert AESGCM(restored).decrypt(base64.b64decode(payload["manifest"]["chunks"][0]["iv"]),ciphertext,None) == b"test file"
+    with pytest.raises(ValueError):
+        crypto_keys[1].decrypt(wrapped,oaep)
+    tampered = bytes([ciphertext[0]^1]) + ciphertext[1:]
+    assert hashlib.sha256(tampered).digest() != hashlib.sha256(ciphertext).digest()
+    with pytest.raises(InvalidTag):
+        AESGCM(restored).decrypt(base64.b64decode(payload["manifest"]["chunks"][0]["iv"]),tampered,None)
+
+
+@pytest.mark.parametrize("change", ["signature","bytes","metadata","key"])
+def test_tamper_rejected(crypto_keys,change):
+    payload,jwk,*_ = fixture_payload(crypto_keys)
+    if change == "signature": payload["signature"] = b64(b"x"*384)
+    if change == "bytes": payload["manifestBytes"] = b64(b"{}")
+    if change == "metadata": payload["metadataEnvelope"]["ciphertext"] = b64(b"x"*32)
+    if change == "key": jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(crypto_keys[1].public_key()))
+    with pytest.raises(ApiError):
+        verify_completion(CompleteRequest(**payload),jwk)
+
+
+@pytest.mark.parametrize("change", ["nonce","metadataNonce","index","hash","fek"])
+def test_malformed_manifest_rejected(crypto_keys,change):
+    payload,*_ = fixture_payload(crypto_keys)
+    chunk = payload["manifest"]["chunks"][0]
+    if change == "nonce": chunk["iv"] = b64(b"short")
+    if change == "metadataNonce": payload["metadataEnvelope"]["iv"] = chunk["iv"]
+    if change == "index": chunk["index"] = 1
+    if change == "hash": chunk["cipherSha256"] = b64(b"short")
+    if change == "fek": payload["encryptedFek"] = b64(b"plaintext-key")
+    with pytest.raises(ValidationError): CompleteRequest(**payload)
+
+
+@pytest.mark.parametrize("size,count", [(0,0),(1,1),(8388608,1),(8388609,2)])
+def test_chunk_counts(size,count):
+    assert UploadRequest(plainSize=size,chunkCount=count).chunk_count == count
+
+
+@pytest.mark.parametrize("size,count", [(0,1),(1,0),(-1,0),(8388609,1)])
+def test_inconsistent_sizes_rejected(size,count):
+    with pytest.raises(ValidationError): UploadRequest(plainSize=size,chunkCount=count)

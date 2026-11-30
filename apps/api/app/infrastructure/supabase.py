@@ -29,17 +29,27 @@ class UserDataApi:
     async def __aexit__(self, *args):
         await self._client.__aexit__(*args)
 
-    async def request(self, method: str, resource: str, *, params=None, json=None):
+    async def request(self, method: str, resource: str, *, params=None, json=None, prefer=None):
         # Resource is selected by repository code, never a caller-provided URL.
         if not re.fullmatch(r"(?:rpc/)?[a-z][a-z0-9_]*", resource):
             raise ValueError("Invalid Data API resource")
         try:
-            response = await self._client.request(method, resource, params=params, json=json)
+            response = await self._client.request(method, resource, params=params, json=json,
+                headers={"Prefer": prefer} if prefer else None)
             response.raise_for_status()
             return None if response.status_code == 204 else response.json()
         except httpx.HTTPStatusError as exc:
             code = {401: ErrorCode.UNAUTHENTICATED, 403: ErrorCode.FORBIDDEN,
                     404: ErrorCode.NOT_FOUND, 409: ErrorCode.CONFLICT}.get(exc.response.status_code, ErrorCode.UPSTREAM_UNAVAILABLE)
+            if exc.response.status_code == 400:
+                try:
+                    sqlstate = exc.response.json().get("code")
+                    if sqlstate in {"22023", "22P02", "23514", "23502"}:
+                        code = ErrorCode.VALIDATION_ERROR
+                    elif sqlstate == "55000":
+                        code = ErrorCode.CONFLICT
+                except (ValueError, AttributeError):
+                    pass
             raise ApiError(code) from None
         except (httpx.HTTPError, ValueError):
             raise ApiError(ErrorCode.UPSTREAM_UNAVAILABLE) from None
@@ -51,3 +61,25 @@ async def get_user_data_api(
 ) -> AsyncIterator[UserDataApi]:
     async with UserDataApi(settings, user) as client:
         yield client
+
+
+async def finalize_verified_upload(settings: Settings, payload: dict):
+    """Privileged capability used ONLY after user authorization and R2 verification.
+
+    No table access, arbitrary resource, or user-supplied RPC name is accepted.
+    """
+    if not settings.supabase_service_role_key:
+        raise ApiError(ErrorCode.UPSTREAM_UNAVAILABLE)
+    key = settings.supabase_service_role_key.get_secret_value()
+    try:
+        async with httpx.AsyncClient(timeout=settings.http_timeout_seconds,
+                follow_redirects=False, trust_env=False) as client:
+            response = await client.post(
+                settings.supabase_url.rstrip("/") + "/rest/v1/rpc/finalize_verified_upload",
+                headers={"apikey": key, "Authorization": "Bearer " + key}, json=payload)
+            if response.status_code == 409:
+                raise ApiError(ErrorCode.CONFLICT)
+            response.raise_for_status()
+            return response.json()
+    except (httpx.HTTPError, ValueError):
+        raise ApiError(ErrorCode.UPSTREAM_UNAVAILABLE) from None

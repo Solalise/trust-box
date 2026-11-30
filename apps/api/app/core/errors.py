@@ -47,12 +47,12 @@ class ErrorResponse(ApiModel):
 
 
 def install_error_handlers(app: FastAPI) -> None:
-    """Opt-in draft errors. Does not modify the production application."""
+    """Consistent redacted errors for the application and isolated tests."""
     def response(request: Request, code: ErrorCode, status: int | None = None):
         default_status, message = ERRORS[code]
         request_id = getattr(request.state, "request_id", None) or str(uuid4())
         body = ErrorResponse(error=ErrorDetail(code=code, message=message, request_id=request_id))
-        headers = {"X-Request-ID": request_id}
+        headers = {"X-Request-ID": request_id, "Cache-Control": "no-store"}
         if code == ErrorCode.UNAUTHENTICATED:
             headers["WWW-Authenticate"] = "Bearer"
         return JSONResponse(body.model_dump(by_alias=True), status_code=status or default_status, headers=headers)

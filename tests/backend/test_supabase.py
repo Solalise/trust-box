@@ -55,3 +55,17 @@ def test_no_arbitrary_url():
         async with UserDataApi(config(), user, httpx.MockTransport(lambda r: pytest.fail("Unexpected request"))) as client:
             with pytest.raises(ValueError): await client.request("GET", "https://evil.invalid")
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("sqlstate,expected",[("22023",ErrorCode.VALIDATION_ERROR),
+    ("23514",ErrorCode.VALIDATION_ERROR),("55000",ErrorCode.CONFLICT),("unknown",ErrorCode.UPSTREAM_UNAVAILABLE)])
+def test_database_errors_are_redacted(sqlstate,expected):
+    async def run():
+        user = CurrentUser(user_id=uuid4(),access_token=SecretStr("test-only"))
+        transport = httpx.MockTransport(lambda request: httpx.Response(400,json={"code":sqlstate,"message":"secret-marker"}))
+        async with UserDataApi(config(),user,transport) as client:
+            with pytest.raises(ApiError) as exc:
+                await client.request("POST","rpc/grant_file_permission",json={})
+            assert exc.value.code == expected
+            assert "secret-marker" not in str(exc.value)
+    asyncio.run(run())

@@ -11,13 +11,13 @@ def to_camel(value: str) -> str:
 class CamelCaseModel(BaseModel):
     """HTTP transport uses the TypeScript/Web Crypto camelCase contract."""
 
-    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid", hide_input_in_errors=True)
 
 
 class KdfParameters(CamelCaseModel):
     algorithm: Literal["PBKDF2"]
     hash: Literal["SHA-256"]
-    iterations: int = Field(ge=600_000)
+    iterations: int = Field(ge=600_000, le=10_000_000)
     salt: str = Field(min_length=1)
 
 
@@ -27,7 +27,7 @@ class EncryptedPrivateKeyBundle(CamelCaseModel):
     format_version: Literal[1]
     kdf: KdfParameters
     iv: str = Field(min_length=1)
-    ciphertext: str = Field(min_length=1)
+    ciphertext: str = Field(min_length=1, max_length=100000)
 
 
 class KeyringUpsertRequest(CamelCaseModel):
