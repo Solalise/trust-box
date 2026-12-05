@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { UserPrivateKeys } from "../../../../packages/crypto/key-vault/src/index";
 import type { Keyring } from "./keyring";
 import { FileService, keyFingerprint } from "./file-service";
+import { fileErrorMessage } from "./file-errors";
 
 type Props = { token: string; userId: string; keys: UserPrivateKeys; keyring: Keyring;
   apiBase: string; supabaseUrl: string; supabaseKey: string; storageOrigin: string };
@@ -35,7 +36,7 @@ export function FileWorkspace(props: Props) {
     return () => { controller.abort(); operation.current?.abort(); };
   }, [service, props.keyring]);
 
-  async function run(action: (signal: AbortSignal) => Promise<void>, success: string) {
+  async function run(action: (signal: AbortSignal) => Promise<void>, success: string, operationKind?: "download") {
     if (!service || operation.current) return;
     const controller = new AbortController(); operation.current = controller; setBusy(true); setMessage("");
     try {
@@ -45,12 +46,7 @@ export function FileWorkspace(props: Props) {
       catch { if (!controller.signal.aborted) setMessage(`${success} 파일 목록을 갱신하지 못했습니다.`); }
     } catch (error) {
       if (!controller.signal.aborted) {
-        const code = error instanceof Error ? error.message : "";
-        setMessage(code === "RECIPIENT_FINGERPRINT_MISMATCH" ? "수신자 ID 또는 암호화 키 지문이 일치하지 않습니다. 별도 경로로 다시 확인해 주세요."
-          : code === "SIGNER_FINGERPRINT_MISMATCH" ? "발신자 ID 또는 서명 키 지문이 일치하지 않습니다. 별도 경로로 다시 확인해 주세요."
-          : code === "FILE_TOO_LARGE" ? "이 버전에서는 64 MiB 이하 파일만 업로드하고 다운로드할 수 있습니다."
-          : code === "UPLOAD_FINALIZE_UNCERTAIN" ? "업로드 완료 여부를 확인하지 못했습니다. 다시 올리기 전에 파일 목록을 확인해 주세요."
-          : "작업을 완료하지 못했습니다. 입력한 사용자 ID·지문과 서버 연결을 확인해 주세요.");
+        setMessage(fileErrorMessage(error, operationKind));
       }
     } finally { if (operation.current === controller) { operation.current = null; setBusy(false); } }
   }
@@ -72,7 +68,7 @@ export function FileWorkspace(props: Props) {
       const url = URL.createObjectURL(blob);
       try { const link = document.createElement("a"); link.href = url; link.download = filename; link.click(); }
       finally { setTimeout(() => URL.revokeObjectURL(url), 60_000); }
-    }, "서명과 무결성을 확인하고 다운로드를 시작했습니다.");
+    }, "서명과 무결성을 확인하고 다운로드를 시작했습니다.", "download");
   }
 
   if (!service) return <p role="status">파일 서비스를 사용할 수 없습니다. API 및 저장소 설정을 확인해 주세요.</p>;
