@@ -67,7 +67,8 @@ export async function encryptFile(options: EncryptOptions): Promise<{
 }> {
   const { file, fileId, signingKeyId, signingKey, signal } = options;
   signal?.throwIfAborted();
-  if (!fileId || !signingKeyId || !Number.isSafeInteger(file.size) || file.size < 0) throw new Error("INVALID_FILE_INPUT");
+  if (typeof fileId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(fileId) ||
+      !signingKeyId || !Number.isSafeInteger(file.size) || file.size < 0) throw new Error("INVALID_FILE_INPUT");
   canonicalBytes([fileId, signingKeyId]);
   const rsa = signingKey.algorithm as RsaHashedKeyAlgorithm;
   if (signingKey.type !== "private" || rsa.name !== "RSA-PSS" || rsa.modulusLength !== 3072 ||

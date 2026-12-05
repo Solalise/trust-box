@@ -12,7 +12,7 @@ const rsa = (name, usage) => crypto.subtle.generateKey({
 }, false, usage);
 const [signing, wrapping] = await Promise.all([rsa('RSA-PSS', ['sign','verify']), rsa('RSA-OAEP', ['encrypt','decrypt'])]);
 const base = {
-  fileId: 'test-file', signingKeyId: 'v1', signingKey: signing.privateKey,
+  fileId: '12345678-1234-4234-8234-123456789abc', signingKeyId: 'v1', signingKey: signing.privateKey,
   ownerPublicKey: await crypto.subtle.exportKey('jwk', wrapping.publicKey),
 };
 function adaptWorker(events = []) {
