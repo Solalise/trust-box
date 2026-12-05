@@ -42,3 +42,5 @@
 - 서버는 본인 권한, 매니페스트의 JCS 바이트와 Base64 디코딩한 `manifestBytes`의 일치, `metadataSha256`, 서명과 암호문 객체의 크기·해시를 확인한다. 서버는 FEK를 알지 못하므로 GCM 태그는 검증하지 못한다.
 - `GET /v1/files/{fileId}/download`: 검증에 필요한 `manifest`, `manifestBytes`, `signature`, `metadataEnvelope`, 수신자 `encryptedFek`, `recipientKeyVersion`, 송신자 ID·키 버전 및 청크 URL을 전달한다. 응답에 공개키가 있더라도 수신자는 독립적으로 신뢰를 확인해야 한다.
 - 공유 API의 `encryptedFek`는 **수신자별** OAEP 공개키로 포장한다. 기존 권한 회수는 향후 URL 발급을 차단하는 기능이며 이미 전달된 키나 내려받은 파일의 회수를 의미하지 않는다.
+- 프로토타입은 기존 Supabase RPC `get_recipient_public_key(p_user_id)`로 수신자의 공개 암호화 키·버전을 조회한다. 발신자는 별도 경로로 받은 수신자 암호화 키 지문과 대조한 뒤에만 FEK를 포장한다. 수신자는 다운로드 응답의 송신자 ID·공개 서명 키 지문을 별도 경로로 확인한 값과 대조한다. 지문은 RSA 공개 JWK의 `{e,kty,n}`에 대한 `Base64(SHA-256(UTF8(JCS(...))))`이다. 서버가 전달한 지문을 그대로 신뢰하지 않는다.
+- 브라우저는 설정된 HTTPS 저장소 origin에 속한 서명 URL만 사용하며, URL 쿼리를 기록하지 않는다. 파일명은 메타데이터 검증 후 다운로드 이름으로만 사용하고 경로 구분자는 제거한다.
