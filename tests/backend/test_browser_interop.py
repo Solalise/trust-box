@@ -10,6 +10,7 @@ from pydantic import SecretStr
 
 from app.core.auth import CurrentUser, get_current_user
 from app.core.crypto import verify_completion
+from app.core.errors import ApiError, ErrorCode
 from app.core.file_models import CompleteRequest
 from app.infrastructure.supabase import get_user_data_api
 from app.main import app
@@ -88,3 +89,28 @@ def test_webcrypto_signature_and_metadata_encoding_match_backend(browser_payload
     digest=verify_completion(CompleteRequest(**browser_payload["completion"]),
         browser_payload["keyring"]["signingPublicKeyJwk"])
     assert len(digest) == 32
+
+
+def test_browser_created_keyring_uses_create_only_api(browser_payload):
+    class Repository:
+        row = None
+        async def request(self, method, resource, *, json=None, prefer=None, **kwargs):
+            assert method == "POST" and resource == "user_keyrings" and prefer == "return=representation"
+            if self.row is not None:
+                raise ApiError(ErrorCode.CONFLICT)
+            self.row = json
+            return [self.row]
+    db = Repository()
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+        user_id="00000000-0000-4000-8000-000000000099", access_token=SecretStr("synthetic"))
+    app.dependency_overrides[get_user_data_api] = lambda: db
+    try:
+        with TestClient(app) as client:
+            result = client.post("/v1/keyring/initial", json=browser_payload["keyring"])
+            assert result.status_code == 201, result.text
+            assert result.json()["userId"] == "00000000-0000-4000-8000-000000000099"
+            original = db.row.copy()
+            assert client.post("/v1/keyring/initial", json=browser_payload["keyring"]).status_code == 409
+            assert db.row == original
+    finally:
+        app.dependency_overrides.clear()
