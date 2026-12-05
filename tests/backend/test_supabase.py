@@ -8,7 +8,7 @@ from pydantic import SecretStr
 from app.core.auth import CurrentUser
 from app.core.config import Settings
 from app.core.errors import ApiError, ErrorCode
-from app.infrastructure.supabase import UserDataApi
+from app.infrastructure.supabase import UserDataApi, server_rpc
 
 
 def config():
@@ -55,6 +55,18 @@ def test_no_arbitrary_url():
         async with UserDataApi(config(), user, httpx.MockTransport(lambda r: pytest.fail("Unexpected request"))) as client:
             with pytest.raises(ValueError): await client.request("GET", "https://evil.invalid")
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("key,is_legacy", [("sb_secret_synthetic", False), ("legacy-synthetic-jwt", True)])
+def test_server_rpc_uses_correct_key_header(key, is_legacy):
+    settings = Settings(_env_file=None, supabase_url="https://test.invalid", supabase_anon_key="test-public-key",
+                        supabase_service_role_key=SecretStr(key))
+    def handler(request):
+        assert request.headers["apikey"] == key
+        assert request.headers.get("authorization") == ("Bearer " + key if is_legacy else None)
+        return httpx.Response(200, json={"ok": True})
+    result = asyncio.run(server_rpc(settings, "claim_upload_cleanup", {}, transport=httpx.MockTransport(handler)))
+    assert result == {"ok": True}
 
 
 @pytest.mark.parametrize("sqlstate,expected",[("22023",ErrorCode.VALIDATION_ERROR),

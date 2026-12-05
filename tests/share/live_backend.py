@@ -84,7 +84,8 @@ async def preflight(settings,*,transport=None,storage_factory=R2Storage):
         headers={"apikey":settings.supabase_anon_key.get_secret_value()}
         if settings.supabase_service_role_key:
             key=settings.supabase_service_role_key.get_secret_value()
-            headers={"apikey":key,"Authorization":"Bearer "+key}
+            headers={"apikey":key}
+            if not key.startswith('sb_secret_'): headers['Authorization']='Bearer '+key
         async with httpx.AsyncClient(timeout=10,follow_redirects=False,trust_env=False,transport=transport) as client:
             paths={"auth_settings":"/auth/v1/settings","jwks":"/auth/v1/.well-known/jwks.json",
                 "file_snapshot_column":"/rest/v1/files?select=signing_public_key_jwk&limit=0",

@@ -83,12 +83,17 @@ async def server_rpc(settings: Settings, name: str, payload: dict, *, transport=
         raise ApiError(ErrorCode.UPSTREAM_UNAVAILABLE)
     settings.require_database()
     key = settings.supabase_service_role_key.get_secret_value()
+    # New sb_secret keys authenticate through apikey, not an Authorization JWT.
+    # Keep the bearer header only for the legacy service_role JWT.
+    headers = {"apikey": key}
+    if not key.startswith("sb_secret_"):
+        headers["Authorization"] = "Bearer " + key
     try:
         async with httpx.AsyncClient(timeout=settings.http_timeout_seconds,
                 follow_redirects=False, trust_env=False, transport=transport) as client:
             response = await client.post(
                 settings.supabase_url.rstrip("/") + "/rest/v1/rpc/" + name,
-                headers={"apikey": key, "Authorization": "Bearer " + key}, json=payload)
+                headers=headers, json=payload)
             if response.status_code == 409:
                 raise ApiError(ErrorCode.CONFLICT)
             response.raise_for_status()
