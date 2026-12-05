@@ -23,6 +23,7 @@ jobs:
         run: python -m compileall apps/api/app
       - name: Run available crypto and upload tests
         run: |
+          if [ -f tests/db/package-lock.json ]; then npm ci --prefix tests/db; fi
           mapfile -t tests < <(find tests -name '*.test.mjs' -print | sort)
           if ((${#tests[@]})); then node --experimental-strip-types --test "${tests[@]}"; fi
       - name: Type-check crypto and upload modules
