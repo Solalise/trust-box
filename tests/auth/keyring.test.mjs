@@ -2,7 +2,7 @@ import './register-types.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateUserKeyPairs, encryptPrivateKeyBundle, exportPublicKeyBundle } from '../../packages/crypto/key-vault/src/index.ts';
-const { loadKeyring, unlockKeyring, prepareInitialKeyring } = await import('../../apps/web/features/auth/keyring.ts');
+const { loadKeyring, unlockKeyring, prepareInitialKeyring, registerInitialKeyring } = await import('../../apps/web/features/auth/keyring.ts');
 
 test('loads only the authenticated keyring and unlocks locally', async () => {
   const pairs = await generateUserKeyPairs();
@@ -39,4 +39,29 @@ test('prepares encrypted key material locally without returning private keys', a
   const keys = await unlockKeyring({ ...prepared, userId: 'alice' }, 'first-key-passphrase');
   assert.equal(keys.encryptionPrivateKey.type, 'private');
   await assert.rejects(prepareInitialKeyring(''), {code:'UNLOCK_FAILED'});
+});
+
+test('initial registration posts only encrypted key bundle to create-only endpoint', async () => {
+  let saved;
+  const fetcher = async (url, init) => {
+    assert.equal(url.href, 'https://api.example.test/v1/keyring/initial');
+    assert.equal(init.method, 'POST');
+    assert.ok(!init.body.includes('secret passphrase'));
+    const body = JSON.parse(init.body);
+    assert.equal(body.encryptionPublicKeyJwk.d, undefined);
+    if (saved) return new Response(null, {status:409});
+    saved = {...body, userId:'alice'};
+    return Response.json(saved, {status:201});
+  };
+  const result = await registerInitialKeyring('https://api.example.test', 'token', 'alice', 'secret passphrase', undefined, fetcher);
+  const keys = await unlockKeyring(result, 'secret passphrase');
+  assert.equal(keys.signingPrivateKey.type, 'private');
+  await assert.rejects(registerInitialKeyring('https://api.example.test', 'token', 'alice', 'different passphrase', undefined, fetcher), {code:'CONFLICT'});
+  assert.equal(saved.encryptedPrivateKeyBundle.ciphertext, result.encryptedPrivateKeyBundle.ciphertext);
+});
+
+test('registration cancelled before sending makes no request', async () => {
+  const controller = new AbortController(); controller.abort();
+  await assert.rejects(registerInitialKeyring('https://api.example.test', 'token', 'alice', 'passphrase', controller.signal,
+    async () => assert.fail('unexpected request')), {name:'AbortError'});
 });

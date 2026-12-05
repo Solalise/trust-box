@@ -3,7 +3,7 @@
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { UserPrivateKeys } from "../../../../packages/crypto/key-vault/src/index";
-import { KeyringError, loadKeyring, unlockKeyring, type Keyring } from "./keyring";
+import { KeyringError, loadKeyring, registerInitialKeyring, unlockKeyring, type Keyring } from "./keyring";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -21,6 +21,7 @@ export function AuthPanel() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const activeUser = useRef<string | null>(null);
+  const registration = useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (!client) return;
@@ -34,12 +35,13 @@ export function AuthPanel() {
       receivedAuthEvent = true;
       const nextUser = next?.user.id ?? null;
       if (event === "SIGNED_OUT" || activeUser.current !== nextUser) {
+        registration.current?.abort(); registration.current = null;
         setKeys(null); setKeyring(null); setPassphrase(""); setMessage("");
       }
       activeUser.current = nextUser;
       setSession(next);
     });
-    return () => { mounted = false; data.subscription.unsubscribe(); };
+    return () => { mounted = false; registration.current?.abort(); data.subscription.unsubscribe(); };
   }, [client]);
 
   async function authenticate(event: FormEvent<HTMLFormElement>, signup: boolean) {
@@ -77,6 +79,24 @@ export function AuthPanel() {
     } finally { setPassphrase(""); setBusy(false); }
   }
 
+  async function registerInitial() {
+    if (!session || !apiBase || busy || !passphrase) return;
+    const controller = new AbortController();
+    registration.current = controller;
+    setBusy(true); setMessage("");
+    try {
+      const ring = await registerInitialKeyring(apiBase, session.access_token, session.user.id, passphrase, controller.signal);
+      const unlocked = await unlockKeyring(ring, passphrase);
+      if (activeUser.current !== session.user.id || controller.signal.aborted) return;
+      setKeyring(ring); setKeys(unlocked); setMessage("새 개인키를 생성하고 안전하게 등록했습니다.");
+    } catch (error) {
+      if (activeUser.current !== session.user.id || controller.signal.aborted) return;
+      setMessage(error instanceof KeyringError && error.code === "CONFLICT"
+        ? "이미 등록된 키가 있습니다. 기존 키 암호로 잠금 해제해 주세요."
+        : "등록 결과를 확인하지 못했습니다. 다시 생성하기 전에 기존 키 암호로 잠금 해제를 시도해 주세요.");
+    } finally { if (registration.current === controller) registration.current = null; setPassphrase(""); setBusy(false); }
+  }
+
   if (!client || !apiBase) return <p role="status">로그인 서비스를 설정하는 중입니다.</p>;
   if (!session) return (
     <section><h2>로그인</h2>
@@ -93,8 +113,10 @@ export function AuthPanel() {
       {!keys ? <form onSubmit={event => void unlock(event)}>
         <label>개인키 잠금 암호 <input type="password" required value={passphrase} onChange={event => setPassphrase(event.target.value)} /></label>
         <button disabled={busy}>개인키 잠금 해제</button>
+        <button type="button" disabled={busy || !passphrase} onClick={() => void registerInitial()}>처음 키 만들기</button>
+        <p>처음 이용할 때만 키를 만드세요. 이 암호를 잊으면 파일을 열 수 없습니다.</p>
       </form> : <p>개인키 잠금 해제됨 · 키 버전 {keyring?.keyVersion}</p>}
-      <button type="button" onClick={() => { activeUser.current = null; setKeys(null); setKeyring(null); void client.auth.signOut(); }}>로그아웃</button>
+      <button type="button" onClick={() => { registration.current?.abort(); activeUser.current = null; setKeys(null); setKeyring(null); void client.auth.signOut(); }}>로그아웃</button>
       {message && <p role="status">{message}</p>}
     </section>
   );
