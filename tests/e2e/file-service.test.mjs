@@ -1,0 +1,69 @@
+import '../upload/register-types.mjs';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+const { FileService, keyFingerprint, safeFilename, checkedStorageUrl } = await import('../../apps/web/features/auth/file-service.ts');
+
+const rsa = { modulusLength: 3072, publicExponent: Uint8Array.of(1, 0, 1), hash: 'SHA-256' };
+async function actor(id) {
+  const encryption = await crypto.subtle.generateKey({ ...rsa, name: 'RSA-OAEP' }, true, ['encrypt', 'decrypt']);
+  const signing = await crypto.subtle.generateKey({ ...rsa, name: 'RSA-PSS' }, true, ['sign', 'verify']);
+  return { id, keys: { encryptionPrivateKey: encryption.privateKey, signingPrivateKey: signing.privateKey },
+    keyring: { userId: id, keyVersion: 'v1', encryptionPublicKeyJwk: await crypto.subtle.exportKey('jwk', encryption.publicKey),
+      signingPublicKeyJwk: await crypto.subtle.exportKey('jwk', signing.publicKey) } };
+}
+const [alice, bob] = await Promise.all([actor('00000000-0000-4000-8000-000000000001'),actor('00000000-0000-4000-8000-000000000002')]);
+const fileId = '00000000-0000-4000-8000-000000000003';
+const uploadId = '00000000-0000-4000-8000-000000000004';
+const json = data => new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } });
+
+test('two users upload, share after key confirmation, and verify download', async () => {
+  const oldFetch = globalThis.fetch;
+  const state = { objects: [], payload: null, bobFek: null };
+  const storage = index => `https://storage.example/chunk/${index}?signature=synthetic`;
+  globalThis.fetch = async (input, options = {}) => {
+    const url = new URL(input); const token = options.headers?.Authorization;
+    if (url.hostname === 'storage.example') {
+      assert.equal(options.credentials, 'omit');
+      assert.equal(options.redirect, 'error');
+      const index = Number(url.pathname.split('/').at(-1));
+      if (options.method === 'PUT') { state.objects[index] = new Uint8Array(options.body).slice(); return new Response('', { status: 200 }); }
+      return new Response(state.objects[index]);
+    }
+    if (url.hostname === 'supabase.example') {
+      assert.equal(token, 'Bearer alice');
+      return json([{ user_id: bob.id, key_version: 'v1', encryption_public_key_jwk: bob.keyring.encryptionPublicKeyJwk }]);
+    }
+    const body = options.body ? JSON.parse(options.body) : undefined;
+    if (url.pathname === '/v1/uploads') return json({ fileId, uploadId, expiresIn: 120,
+      chunks: Array.from({ length: body.chunkCount }, (_, index) => ({ index, url: storage(index), headers: { 'Content-Type': 'application/octet-stream' } })) });
+    if (url.pathname.endsWith('/complete')) { state.payload = body; return json({ fileId }); }
+    if (url.pathname.endsWith('/permissions')) { state.bobFek = body.encryptedFek; return json({ permissionId: 'synthetic' }); }
+    if (url.pathname.endsWith('/download')) return json({ ...state.payload, fileId, signerUserId: alice.id, signerKeyVersion: 'v1',
+      signingPublicKeyJwk: alice.keyring.signingPublicKeyJwk, recipientKeyVersion: 'v1',
+      encryptedFek: token === 'Bearer bob' ? state.bobFek : state.payload.encryptedFek,
+      expiresIn: 120, chunks: state.objects.map((_, index) => ({ index, url: storage(index) })) });
+    throw Error('Unexpected synthetic request');
+  };
+  const make = user => new FileService({ apiBase: 'https://api.example', supabaseUrl: 'https://supabase.example', supabaseKey: 'public-synthetic',
+    storageOrigin: 'https://storage.example', token: user === alice ? 'alice' : 'bob', userId: user.id, keys: user.keys, keyring: user.keyring });
+  try {
+    const aliceService = make(alice), bobService = make(bob), signal = new AbortController().signal;
+    await aliceService.upload(new File(['team secret'], '비밀.txt'), signal, () => {});
+    assert.ok(!new TextDecoder().decode(state.objects[0]).includes('team secret'));
+    await assert.rejects(aliceService.share(fileId, bob.id, 'wrong-fingerprint', signal));
+    assert.equal(state.bobFek, null);
+    await aliceService.share(fileId, bob.id, await keyFingerprint(bob.keyring.encryptionPublicKeyJwk), signal);
+    await assert.rejects(bobService.download(fileId, alice.id, 'wrong-fingerprint', signal));
+    const restored = await bobService.download(fileId, alice.id, await keyFingerprint(alice.keyring.signingPublicKeyJwk), signal);
+    assert.equal(await restored.blob.text(), 'team secret');
+    assert.equal(restored.filename, '비밀.txt');
+    state.objects[0][0] ^= 1;
+    await assert.rejects(bobService.download(fileId, alice.id, await keyFingerprint(alice.keyring.signingPublicKeyJwk), signal));
+  } finally { globalThis.fetch = oldFetch; }
+});
+
+test('storage URLs and download names cannot escape their expected context', () => {
+  assert.throws(() => checkedStorageUrl('https://other.example/a?secret=x', 'https://storage.example'));
+  assert.throws(() => checkedStorageUrl('https://storage.example/a', 'https://storage.example'));
+  assert.equal(safeFilename('../../secret.txt'), '.._.._secret.txt');
+});

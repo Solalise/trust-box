@@ -4,10 +4,12 @@ import { createClient, type Session, type SupabaseClient } from "@supabase/supab
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { UserPrivateKeys } from "../../../../packages/crypto/key-vault/src/index";
 import { KeyringError, loadKeyring, registerInitialKeyring, unlockKeyring, type Keyring } from "./keyring";
+import { FileWorkspace } from "./FileWorkspace";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL;
+const storageOrigin = process.env.NEXT_PUBLIC_R2_ORIGIN;
 
 export function AuthPanel() {
   const client: SupabaseClient | null = useMemo(() =>
@@ -72,7 +74,7 @@ export function AuthPanel() {
       if (activeUser.current !== session.user.id) return;
       setKeys(null); setKeyring(null);
       setMessage(error instanceof KeyringError && error.code === "NOT_FOUND"
-        ? "등록된 키가 없습니다. 안전한 최초 키 등록 기능은 아직 연결되지 않았습니다."
+        ? "등록된 키가 없습니다. 처음 키 만들기를 눌러 주세요."
         : error instanceof KeyringError && error.code === "UNLOCK_FAILED"
           ? "키 암호가 틀렸거나 키 데이터가 손상되었습니다."
           : "키를 불러오지 못했습니다. 서버 연결을 확인해 주세요.");
@@ -116,6 +118,9 @@ export function AuthPanel() {
         <button type="button" disabled={busy || !passphrase} onClick={() => void registerInitial()}>처음 키 만들기</button>
         <p>처음 이용할 때만 키를 만드세요. 이 암호를 잊으면 파일을 열 수 없습니다.</p>
       </form> : <p>개인키 잠금 해제됨 · 키 버전 {keyring?.keyVersion}</p>}
+      {keys && keyring && storageOrigin && <FileWorkspace token={session.access_token} userId={session.user.id} keys={keys} keyring={keyring}
+        apiBase={apiBase} supabaseUrl={supabaseUrl!} supabaseKey={supabaseKey!} storageOrigin={storageOrigin} />}
+      {keys && !storageOrigin && <p>암호화 저장소 주소 설정이 필요합니다.</p>}
       <button type="button" onClick={() => { registration.current?.abort(); activeUser.current = null; setKeys(null); setKeyring(null); void client.auth.signOut(); }}>로그아웃</button>
       {message && <p role="status">{message}</p>}
     </section>

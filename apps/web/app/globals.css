@@ -22,3 +22,15 @@ h1 { font-size: clamp(3rem, 10vw, 6rem); margin: 0; }
 .lead { font-size: 1.25rem; }
 li { margin: .5rem 0; }
 .notice { color: #9db0c9; }
+
+section { padding: 1.25rem; border: 1px solid #284054; border-radius: .75rem; background: #0c1c2b; }
+section section { margin-top: 1rem; }
+section h2, section h3 { margin-top: .4rem; }
+form { display: grid; gap: .6rem; margin: 1rem 0; }
+label { display: grid; gap: .35rem; margin: .5rem 0; }
+input, select, button { font: inherit; border-radius: .35rem; padding: .6rem; }
+input, select { color: #eef6ff; background: #102b3d; border: 1px solid #3a5a6c; width: 100%; }
+button { background: #7ee1cf; color: #071b21; border: 0; cursor: pointer; font-weight: 700; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+code { overflow-wrap: anywhere; color: #a4eadf; }
+progress { width: 100%; }

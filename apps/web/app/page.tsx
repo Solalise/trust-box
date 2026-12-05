@@ -16,7 +16,6 @@ export default function HomePage() {
         {features.map((feature) => <li key={feature}>{feature}</li>)}
       </ul>
       <AuthPanel />
-      <p className="notice">업로드, 공유, 다운로드 기능은 연동 중입니다.</p>
     </main>
   );
 }
