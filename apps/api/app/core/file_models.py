@@ -20,8 +20,11 @@ def binary(value: str, length: int | None = None) -> bytes:
         raise ValueError("Invalid canonical Base64") from None
 
 
+MVP_MAX_PLAINTEXT_FILE_BYTES = 64 * 1024 * 1024
+
+
 class UploadRequest(ApiModel):
-    plain_size: int = Field(strict=True, ge=0, le=8388608 * 10000)
+    plain_size: int = Field(strict=True, ge=0, le=MVP_MAX_PLAINTEXT_FILE_BYTES)
     chunk_size: Literal[8388608] = 8388608
     chunk_count: int = Field(strict=True, ge=1, le=10000)
 

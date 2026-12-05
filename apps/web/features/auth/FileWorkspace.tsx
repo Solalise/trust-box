@@ -48,6 +48,7 @@ export function FileWorkspace(props: Props) {
         const code = error instanceof Error ? error.message : "";
         setMessage(code === "RECIPIENT_FINGERPRINT_MISMATCH" ? "수신자 ID 또는 암호화 키 지문이 일치하지 않습니다. 별도 경로로 다시 확인해 주세요."
           : code === "SIGNER_FINGERPRINT_MISMATCH" ? "발신자 ID 또는 서명 키 지문이 일치하지 않습니다. 별도 경로로 다시 확인해 주세요."
+          : code === "FILE_TOO_LARGE" ? "이 버전에서는 64 MiB 이하 파일만 업로드하고 다운로드할 수 있습니다."
           : code === "UPLOAD_FINALIZE_UNCERTAIN" ? "업로드 완료 여부를 확인하지 못했습니다. 다시 올리기 전에 파일 목록을 확인해 주세요."
           : "작업을 완료하지 못했습니다. 입력한 사용자 ID·지문과 서버 연결을 확인해 주세요.");
       }
@@ -82,7 +83,7 @@ export function FileWorkspace(props: Props) {
     <p>내 서명 공개키 지문: <code>{ownFingerprints.signing}</code></p>
     <p>공유 전 수신자의 사용자 ID와 암호화 키 지문을, 다운로드 전 발신자의 ID와 서명 키 지문을 별도 연락 수단으로 확인하세요.</p>
     <form onSubmit={upload}>
-      <label>파일 <input type="file" disabled={busy} onChange={e => { setFile(e.target.files?.[0] ?? null); setProgress(0); }} /></label>
+      <label>파일 (최대 64 MiB) <input type="file" disabled={busy} onChange={e => { setFile(e.target.files?.[0] ?? null); setProgress(0); }} /></label>
       <button disabled={busy || !file}>암호화 업로드</button>
       {busy && <progress aria-label="업로드 진행률" max={100} value={progress} />}
     </form>

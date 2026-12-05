@@ -2,6 +2,7 @@ import '../upload/register-types.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 const { FileService, keyFingerprint, safeFilename, checkedStorageUrl } = await import('../../apps/web/features/auth/file-service.ts');
+const { MVP_MAX_PLAINTEXT_FILE_BYTES } = await import('../../packages/contracts/src/index.ts');
 
 const rsa = { modulusLength: 3072, publicExponent: Uint8Array.of(1, 0, 1), hash: 'SHA-256' };
 async function actor(id) {
@@ -66,4 +67,18 @@ test('storage URLs and download names cannot escape their expected context', () 
   assert.throws(() => checkedStorageUrl('https://other.example/a?secret=x', 'https://storage.example'));
   assert.throws(() => checkedStorageUrl('https://storage.example/a', 'https://storage.example'));
   assert.equal(safeFilename('../../secret.txt'), '.._.._secret.txt');
+});
+
+test('oversized upload is rejected before an upload session is requested', async () => {
+  const service = new FileService({ apiBase: 'https://api.example', supabaseUrl: 'https://supabase.example', supabaseKey: 'public-synthetic',
+    storageOrigin: 'https://storage.example', token: 'alice', userId: alice.id, keys: alice.keys, keyring: alice.keyring });
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; throw new Error('NETWORK_CALLED'); };
+  try {
+    await assert.rejects(service.upload({ size: MVP_MAX_PLAINTEXT_FILE_BYTES + 1 }, new AbortController().signal, () => {}), /FILE_TOO_LARGE/);
+    assert.equal(calls, 0);
+    await assert.rejects(service.upload({ size: MVP_MAX_PLAINTEXT_FILE_BYTES }, new AbortController().signal, () => {}), /NETWORK_CALLED/);
+    assert.equal(calls, 1);
+  } finally { globalThis.fetch = originalFetch; }
 });

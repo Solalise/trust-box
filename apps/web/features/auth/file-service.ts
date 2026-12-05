@@ -1,4 +1,5 @@
 import type { FileManifestV2, MetadataEnvelopeV2 } from "../../../../packages/contracts/src/index";
+import { MVP_MAX_PLAINTEXT_FILE_BYTES } from "../../../../packages/contracts/src/index";
 import type { UserPrivateKeys } from "../../../../packages/crypto/key-vault/src/index";
 import { base64, canonicalBytes, DEFAULT_CHUNK_SIZE_BYTES } from "../../../../packages/crypto/file-encrypt/src/index";
 import { copyBuffer, decodeBase64, encryptFileV2 } from "../../../../packages/crypto/file-encrypt/src/v2";
@@ -58,6 +59,8 @@ export class FileService {
     return (await this.request<{ files: FileRow[] }>("/v1/files", signal)).files;
   }
   async upload(file: File, signal: AbortSignal, progress: (done: number, total: number) => void): Promise<void> {
+    if (!Number.isSafeInteger(file.size) || file.size < 0) throw new Error("INVALID_FILE_SIZE");
+    if (file.size > MVP_MAX_PLAINTEXT_FILE_BYTES) throw new Error("FILE_TOO_LARGE");
     const chunkCount = Math.max(1, Math.ceil(file.size / DEFAULT_CHUNK_SIZE_BYTES));
     const started = performance.now();
     const session = await this.request<{ fileId: string; uploadId: string; expiresIn: number; chunks: SignedPutTarget[] }>("/v1/uploads", signal,

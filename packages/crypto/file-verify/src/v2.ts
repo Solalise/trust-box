@@ -1,6 +1,7 @@
 import { canonicalBytes, DEFAULT_CHUNK_SIZE_BYTES } from "../../file-encrypt/src/index";
 import { checkRsa, copyBuffer, decodeBase64, deriveFileKeys } from "../../file-encrypt/src/v2";
 import type { FileManifestV2, MetadataEnvelopeV2 } from "../../../contracts/src/index";
+import { MVP_MAX_PLAINTEXT_FILE_BYTES } from "../../../contracts/src/index";
 
 const equal = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((v, i) => v === b[i]);
 const fields = (v: object, expected: string[]) => Object.keys(v).sort().join(",") === expected.sort().join(",");
@@ -24,6 +25,7 @@ export async function verifyDownloadV2(options: {
       m.chunkCount !== Math.max(1, Math.ceil(m.plainSize / m.chunkSize)) || m.chunkCount > 10000 ||
       !Array.isArray(m.chunks) || m.chunks.length !== m.chunkCount || !m.signingKeyId ||
       trusted.userId !== d.signerUserId || trusted.signingKeyId !== m.signingKeyId) throw new Error("INVALID_MANIFEST");
+  if (m.plainSize > MVP_MAX_PLAINTEXT_FILE_BYTES) throw new Error("FILE_TOO_LARGE");
   checkRsa(trusted.publicKey, "RSA-PSS", "public", "verify");
   const canonical = canonicalBytes(m);
   if (!equal(canonical, decodeBase64(d.manifestBytes)) ||

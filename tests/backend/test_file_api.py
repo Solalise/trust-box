@@ -157,6 +157,15 @@ def test_missing_file_and_invalid_request(api):
     assert client.post("/v1/uploads",json={"plainSize":9,"chunkCount":0}).status_code == 422
 
 
+def test_mvp_upload_size_boundary(api):
+    client, db, _ = api
+    max_size = 64 * 1024 * 1024
+    assert client.post("/v1/uploads", json={"plainSize":max_size,"chunkCount":8}).status_code == 201
+    before = len(db.tables["upload_sessions"])
+    assert client.post("/v1/uploads", json={"plainSize":max_size + 1,"chunkCount":9}).status_code == 422
+    assert len(db.tables["upload_sessions"]) == before
+
+
 def test_regrant_during_storage_check_returns_latest_envelope(api,crypto_keys,monkeypatch):
     from app.infrastructure.storage import get_storage
     client,db,objects=api
