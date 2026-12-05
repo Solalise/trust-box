@@ -15,6 +15,18 @@ type Descriptor = { fileId: string; signerUserId: string; signerKeyVersion: stri
 type ServiceConfig = { apiBase: string; supabaseUrl: string; supabaseKey: string; storageOrigin: string;
   token: string; userId: string; keys: UserPrivateKeys; keyring: Keyring };
 
+const loopbackHost = (hostname: string) => hostname === "localhost" || hostname === "127.0.0.1";
+export function allowedSupabaseUrl(value: string, pageUrl?: string): boolean {
+  try {
+    const target = new URL(value);
+    if (target.username || target.password) return false;
+    if (target.protocol === "https:") return true;
+    if (target.protocol !== "http:" || !loopbackHost(target.hostname) || !pageUrl) return false;
+    const page = new URL(pageUrl);
+    return (page.protocol === "http:" || page.protocol === "https:") && loopbackHost(page.hostname);
+  } catch { return false; }
+}
+
 export function storageOrigin(value: string): string {
   const parsed = new URL(value);
   if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.pathname !== "/" || parsed.search || parsed.hash) throw new Error("INVALID_STORAGE_ORIGIN");
@@ -46,7 +58,7 @@ export class FileService {
     this.api = new URL(config.apiBase);
     this.supabase = new URL(config.supabaseUrl);
     if ((this.api.protocol !== "https:" && !(this.api.protocol === "http:" && ["localhost", "127.0.0.1"].includes(this.api.hostname))) ||
-        this.supabase.protocol !== "https:") throw new Error("INVALID_API_ORIGIN");
+        !allowedSupabaseUrl(config.supabaseUrl, typeof window === "undefined" ? undefined : window.location.href)) throw new Error("INVALID_API_ORIGIN");
   }
   private async request<T>(path: string, signal: AbortSignal, body?: unknown): Promise<T> {
     const response = await fetch(new URL(path, this.api), { method: body === undefined ? "GET" : "POST",

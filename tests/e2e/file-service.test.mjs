@@ -1,7 +1,7 @@
 import '../upload/register-types.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-const { FileService, keyFingerprint, safeFilename, checkedStorageUrl } = await import('../../apps/web/features/auth/file-service.ts');
+const { FileService, keyFingerprint, safeFilename, checkedStorageUrl, allowedSupabaseUrl } = await import('../../apps/web/features/auth/file-service.ts');
 const { MVP_MAX_PLAINTEXT_FILE_BYTES } = await import('../../packages/contracts/src/index.ts');
 
 const rsa = { modulusLength: 3072, publicExponent: Uint8Array.of(1, 0, 1), hash: 'SHA-256' };
@@ -67,6 +67,16 @@ test('storage URLs and download names cannot escape their expected context', () 
   assert.throws(() => checkedStorageUrl('https://other.example/a?secret=x', 'https://storage.example'));
   assert.throws(() => checkedStorageUrl('https://storage.example/a', 'https://storage.example'));
   assert.equal(safeFilename('../../secret.txt'), '.._.._secret.txt');
+});
+
+test('only a local page can use a loopback HTTP Supabase endpoint', () => {
+  assert.equal(allowedSupabaseUrl('http://127.0.0.1:54321', 'http://localhost:3100'), true);
+  assert.equal(allowedSupabaseUrl('http://localhost:54321', 'http://127.0.0.1:3100'), true);
+  assert.equal(allowedSupabaseUrl('http://127.0.0.1:54321', 'https://app.example'), false);
+  assert.equal(allowedSupabaseUrl('http://localhost.evil.example:54321', 'http://localhost:3100'), false);
+  assert.equal(allowedSupabaseUrl('http://127.0.0.1:54321'), false);
+  assert.equal(allowedSupabaseUrl('http://user:pass@127.0.0.1:54321', 'http://localhost:3100'), false);
+  assert.equal(allowedSupabaseUrl('https://project.supabase.co', 'https://app.example'), true);
 });
 
 test('oversized upload is rejected before an upload session is requested', async () => {
