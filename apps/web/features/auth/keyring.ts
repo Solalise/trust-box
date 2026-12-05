@@ -1,5 +1,8 @@
 import {
   decryptPrivateKeyBundle,
+  encryptPrivateKeyBundle,
+  exportPublicKeyBundle,
+  generateUserKeyPairs,
   type EncryptedPrivateKeyBundle,
   type PublicKeyBundle,
   type UserPrivateKeys,
@@ -9,6 +12,18 @@ export type Keyring = PublicKeyBundle & {
   userId: string;
   encryptedPrivateKeyBundle: EncryptedPrivateKeyBundle;
 };
+
+/** Prepare the first keyring locally. The caller must use an atomic create-only API;
+ * the current keyring upsert endpoint is not safe for first-registration races. */
+export async function prepareInitialKeyring(passphrase: string): Promise<PublicKeyBundle & {
+  encryptedPrivateKeyBundle: EncryptedPrivateKeyBundle;
+}> {
+  if (!passphrase) throw new KeyringError("UNLOCK_FAILED");
+  const keys = await generateUserKeyPairs();
+  const encryptedPrivateKeyBundle = await encryptPrivateKeyBundle(passphrase, keys);
+  const publicBundle = await exportPublicKeyBundle(keys);
+  return { ...publicBundle, encryptedPrivateKeyBundle };
+}
 
 export class KeyringError extends Error {
   readonly code: "NOT_FOUND" | "UNAVAILABLE" | "WRONG_USER" | "UNLOCK_FAILED";

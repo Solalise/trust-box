@@ -2,7 +2,7 @@ import './register-types.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateUserKeyPairs, encryptPrivateKeyBundle, exportPublicKeyBundle } from '../../packages/crypto/key-vault/src/index.ts';
-const { loadKeyring, unlockKeyring } = await import('../../apps/web/features/auth/keyring.ts');
+const { loadKeyring, unlockKeyring, prepareInitialKeyring } = await import('../../apps/web/features/auth/keyring.ts');
 
 test('loads only the authenticated keyring and unlocks locally', async () => {
   const pairs = await generateUserKeyPairs();
@@ -27,4 +27,16 @@ test('does not create or replace keys when server is unavailable or reports not 
   await assert.rejects(loadKeyring('https://api.example.test', 'token', 'alice', fetcher), {code:'NOT_FOUND'});
   await assert.rejects(loadKeyring('http://remote.example.test', 'token', 'alice', fetcher), {code:'UNAVAILABLE'});
   assert.deepEqual(methods, ['GET']);
+});
+
+test('prepares encrypted key material locally without returning private keys', async () => {
+  const prepared = await prepareInitialKeyring('first-key-passphrase');
+  assert.deepEqual(Object.keys(prepared).sort(), [
+    'encryptedPrivateKeyBundle', 'encryptionPublicKeyJwk', 'keyVersion', 'signingPublicKeyJwk',
+  ]);
+  assert.equal(prepared.encryptionPublicKeyJwk.d, undefined);
+  assert.equal(prepared.signingPublicKeyJwk.d, undefined);
+  const keys = await unlockKeyring({ ...prepared, userId: 'alice' }, 'first-key-passphrase');
+  assert.equal(keys.encryptionPrivateKey.type, 'private');
+  await assert.rejects(prepareInitialKeyring(''), {code:'UNLOCK_FAILED'});
 });
