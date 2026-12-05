@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, status
+from pydantic import ValidationError
 from app.core.auth import CurrentUser, get_current_user
 from app.core.crypto import public_rsa
 from app.core.file_models import binary
@@ -48,7 +49,12 @@ async def create_initial_keyring(payload: KeyringUpsertRequest,
     if (not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict)
             or str(rows[0].get("user_id")) != str(user.user_id)):
         raise ApiError(ErrorCode.UPSTREAM_UNAVAILABLE)
-    return KeyringResponse(**rows[0])
+    try:
+        # PostgREST returns DB-managed columns (such as created_at/updated_at)
+        # in addition to the public API contract. Never expose those implicitly.
+        return KeyringResponse(**{name: rows[0][name] for name in KeyringResponse.model_fields})
+    except (KeyError, ValidationError, TypeError):
+        raise ApiError(ErrorCode.UPSTREAM_UNAVAILABLE) from None
 
 
 @router.get("/me", response_model=KeyringResponse)

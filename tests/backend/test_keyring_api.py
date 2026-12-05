@@ -23,7 +23,9 @@ class Keyrings:
             if prefer == "return=representation" and self.row:
                 raise ApiError(ErrorCode.CONFLICT)
             assert prefer in ("resolution=merge-duplicates", "return=representation")
-            self.row = json
+            # Match PostgREST's return=representation: DB defaults are returned
+            # alongside the fields supplied by the caller.
+            self.row = {**json, "created_at":"internal-created", "updated_at":"internal-updated"}
         return [self.row] if self.row else []
 
 
@@ -55,6 +57,7 @@ def test_keyring_store_and_read_own_bundle(keyring_api,crypto_keys):
     response = client.post("/v1/keyring",json=payload(crypto_keys))
     assert response.status_code == 201,response.text
     assert response.json()["userId"] == user
+    assert "createdAt" not in response.json() and "updatedAt" not in response.json()
     db.row["created_at"] = "internal-timestamp"
     assert client.get("/v1/keyring/me").json() == response.json()
 
@@ -65,6 +68,7 @@ def test_initial_keyring_insert_never_replaces_existing(keyring_api,crypto_keys)
     response = client.post("/v1/keyring/initial", json=first)
     assert response.status_code == 201, response.text
     assert response.json()["userId"] == user
+    assert "createdAt" not in response.json() and "updatedAt" not in response.json()
     stored = db.row.copy()
     second = payload(crypto_keys)
     second["encryptedPrivateKeyBundle"]["ciphertext"] = base64.b64encode(b"changed-ciphertext").decode()
