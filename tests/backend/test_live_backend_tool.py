@@ -60,6 +60,9 @@ def test_fully_configured_preflight_uses_only_read_operations():
         client=SimpleNamespace(head_bucket=lambda **kwargs:calls.append(kwargs))
     result=asyncio.run(live.preflight(config_,transport=httpx.MockTransport(respond),storage_factory=lambda s:Storage()))
     assert result['ready_for_live'] is True and calls==[{'Bucket':'bucket'}]
+    assert 'v2_empty_file_database_rule' in result['not_verified']
+    assert 'hosted_rls_and_real_user_workflow' in result['not_verified']
+    assert 'api_and_storage_cors_or_deployment_protection' in result['not_verified']
     assert 'synthetic-server-key' not in json.dumps(result)
 
 

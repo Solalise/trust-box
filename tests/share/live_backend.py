@@ -79,7 +79,10 @@ async def preflight(settings,*,transport=None,storage_factory=R2Storage):
     result={"configured":{name:bool(getattr(settings,name)) for name in REQUIRED},
         "jwt":{"jwks_mode":settings.auth_mode=="jwks","audience_set":bool(settings.jwt_audience),
             "project_issuer":bool(settings.supabase_url and settings.issuer==settings.supabase_url.rstrip('/')+'/auth/v1')},
-        "checks":{},"server_rpcs":{},"r2":"not_configured"}
+        "checks":{},"server_rpcs":{},"r2":"not_configured",
+        # This read-only probe cannot establish application-level readiness.
+        "not_verified":["v2_empty_file_database_rule","hosted_rls_and_real_user_workflow",
+                        "api_and_storage_cors_or_deployment_protection"]}
     if settings.supabase_url and settings.supabase_anon_key:
         headers={"apikey":settings.supabase_anon_key.get_secret_value()}
         if settings.supabase_service_role_key:
