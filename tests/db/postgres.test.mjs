@@ -84,6 +84,13 @@ describe('isolated PostgreSQL migrations and RLS', {concurrency:false}, () => {
     const result=await db.query("SELECT relrowsecurity FROM pg_class WHERE oid='public.files'::regclass");
     assert.equal(result.rows[0].relrowsecurity,true);
   });
+  test('duplicate initial keyring insert cannot replace existing key material', async () => {
+    await expectState(() => asUser(alice, tx => tx.query(`INSERT INTO public.user_keyrings
+      (user_id,encryption_public_key_jwk,signing_public_key_jwk,encrypted_private_key_bundle,key_version)
+      VALUES ($1,'{"n":"new"}','{"n":"new"}','{"ciphertext":"new"}','v1')`, [alice])), '23505');
+    const rows = await asUser(alice, tx => tx.query('SELECT encrypted_private_key_bundle FROM public.user_keyrings'));
+    assert.equal(rows.rows[0].encrypted_private_key_bundle.ciphertext, 'one');
+  });
   test('owner can create, others cannot read uploading file/session',async () => {
     const s=await createUpload();
     assert.equal((await asUser(alice,tx=>tx.query('select * from public.files'))).rows.length,1);

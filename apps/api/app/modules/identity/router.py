@@ -10,9 +10,7 @@ from .schemas import KeyringResponse, KeyringUpsertRequest
 router = APIRouter(prefix="/v1/keyring", tags=["identity"])
 
 
-@router.post("", response_model=KeyringResponse, status_code=status.HTTP_201_CREATED)
-async def create_or_replace_keyring(payload: KeyringUpsertRequest,
-        user: CurrentUser = Depends(get_current_user), db=Depends(get_user_data_api)) -> KeyringResponse:
+def validated_keyring_data(payload: KeyringUpsertRequest, user: CurrentUser) -> dict:
     try:
         public_rsa(payload.encryption_public_key_jwk, "RSA-OAEP-256")
         public_rsa(payload.signing_public_key_jwk, "PS256")
@@ -28,10 +26,28 @@ async def create_or_replace_keyring(payload: KeyringUpsertRequest,
     data = payload.model_dump(mode="json")
     data["encrypted_private_key_bundle"] = bundle.model_dump(mode="json", by_alias=True)
     data["user_id"] = str(user.user_id)
+    return data
+
+
+@router.post("", response_model=KeyringResponse, status_code=status.HTTP_201_CREATED)
+async def create_or_replace_keyring(payload: KeyringUpsertRequest,
+        user: CurrentUser = Depends(get_current_user), db=Depends(get_user_data_api)) -> KeyringResponse:
+    data = validated_keyring_data(payload, user)
     # SQL trigger rejects key replacement until version history exists.
     await db.request("POST", "user_keyrings", json=data,
         params={"on_conflict": "user_id"}, prefer="resolution=merge-duplicates")
     return KeyringResponse(**data)
+
+
+@router.post("/initial", response_model=KeyringResponse, status_code=status.HTTP_201_CREATED)
+async def create_initial_keyring(payload: KeyringUpsertRequest,
+        user: CurrentUser = Depends(get_current_user), db=Depends(get_user_data_api)) -> KeyringResponse:
+    """Create only: DB uniqueness resolves concurrent requests without replacing keys."""
+    data = validated_keyring_data(payload, user)
+    rows = await db.request("POST", "user_keyrings", json=data, prefer="return=representation")
+    if not isinstance(rows, list) or len(rows) != 1 or str(rows[0].get("user_id")) != str(user.user_id):
+        raise ApiError(ErrorCode.UPSTREAM_UNAVAILABLE)
+    return KeyringResponse(**rows[0])
 
 
 @router.get("/me", response_model=KeyringResponse)

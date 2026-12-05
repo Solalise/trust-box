@@ -9,6 +9,7 @@ from pydantic import SecretStr
 
 from app.core.auth import CurrentUser, get_current_user
 from app.core.config import Settings
+from app.core.errors import ApiError, ErrorCode
 from app.infrastructure.supabase import get_user_data_api
 from app.main import app, create_app
 from test_crypto_integration import crypto_keys
@@ -19,7 +20,9 @@ class Keyrings:
     async def request(self, method, resource, *, params=None,json=None,prefer=None):
         assert resource == "user_keyrings"
         if method == "POST":
-            assert prefer == "resolution=merge-duplicates"
+            if prefer == "return=representation" and self.row:
+                raise ApiError(ErrorCode.CONFLICT)
+            assert prefer in ("resolution=merge-duplicates", "return=representation")
             self.row = json
         return [self.row] if self.row else []
 
@@ -54,6 +57,20 @@ def test_keyring_store_and_read_own_bundle(keyring_api,crypto_keys):
     assert response.json()["userId"] == user
     db.row["created_at"] = "internal-timestamp"
     assert client.get("/v1/keyring/me").json() == response.json()
+
+
+def test_initial_keyring_insert_never_replaces_existing(keyring_api,crypto_keys):
+    client, db, user = keyring_api
+    first = payload(crypto_keys)
+    response = client.post("/v1/keyring/initial", json=first)
+    assert response.status_code == 201, response.text
+    assert response.json()["userId"] == user
+    stored = db.row.copy()
+    second = payload(crypto_keys)
+    second["encryptedPrivateKeyBundle"]["ciphertext"] = base64.b64encode(b"changed-ciphertext").decode()
+    response = client.post("/v1/keyring/initial", json=second)
+    assert response.status_code == 409
+    assert db.row == stored
 
 
 @pytest.mark.parametrize("change",["private","sameKey","iv","salt","plaintext","userId","keyOps","emptyVersion"])
