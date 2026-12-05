@@ -39,7 +39,8 @@ export interface VerifyDownloadOptions {
     signature: string;
     permission: FilePermissionEnvelope;
   };
-  resolveSigningKey: (signingKeyId: string, signal?: AbortSignal) => Promise<CryptoKey>;
+  /** Obtained independently of the untrusted file package and bound to the expected sender. */
+  trustedSigner: { userId: string; signingKeyId: string; publicKey: CryptoKey };
   unwrapFek: (permission: FilePermissionEnvelope, signal?: AbortSignal) => Promise<CryptoKey>;
   fetchChunk: (index: number, signal?: AbortSignal) => Promise<ArrayBuffer>;
   signal?: AbortSignal;
@@ -128,7 +129,10 @@ export async function verifyDownload(options: VerifyDownloadOptions): Promise<{ 
   const { canonical, chunks, chunkSize, plainSize, signingKeyId } = prepareManifest(descriptor.manifest, fileId);
   const signature = decodeBase64(descriptor.signature, 384, "SIGNATURE_INVALID");
   const signingKey = await runStep(async () => {
-    const key = await options.resolveSigningKey(signingKeyId, signal);
+    const trusted = options.trustedSigner;
+    if (!trusted || typeof trusted.userId !== "string" || !trusted.userId ||
+        trusted.signingKeyId !== signingKeyId) throw new Error("Untrusted signer");
+    const key = trusted.publicKey;
     const algorithm = key.algorithm as RsaHashedKeyAlgorithm;
     if (key.type !== "public" || algorithm.name !== "RSA-PSS" || algorithm.hash.name !== "SHA-256" ||
         algorithm.modulusLength !== 3072 || !key.usages.includes("verify")) {

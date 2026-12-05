@@ -30,10 +30,7 @@ test("decrypts Team A output with a recipient key at empty and chunk boundaries"
         fileId, manifest, signature,
         permission: { fileId, encryptedFek, recipientUserId: "test-recipient", recipientKeyVersion: "v1" },
       },
-      resolveSigningKey: async (keyId) => {
-        assert.equal(keyId, "v1");
-        return signer.publicKey;
-      },
+      trustedSigner: { userId: "alice", signingKeyId: "v1", publicKey: signer.publicKey },
       unwrapFek: async (permission) => {
         assert.equal(permission.recipientKeyVersion, "v1");
         return crypto.subtle.unwrapKey(

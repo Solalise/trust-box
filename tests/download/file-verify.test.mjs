@@ -50,7 +50,7 @@ async function fixture(plainSize) {
       signature: "",
       permission: { fileId, recipientUserId: "test-recipient", encryptedFek: "", recipientKeyVersion: "v1" },
     },
-    resolveSigningKey: async () => signingKeys.publicKey,
+    trustedSigner: { userId: "alice", signingKeyId: "v1", publicKey: signingKeys.publicKey },
     unwrapFek: async () => decryptionKey,
     fetchChunk: async (index) => objects[index],
   };
@@ -71,6 +71,18 @@ test("rejects a bad signature before retrieving ciphertext", async () => {
   options.descriptor.signature = Buffer.alloc(384).toString("base64");
   options.fetchChunk = async () => assert.fail("unexpected ciphertext request");
   await assert.rejects(verifyDownload(options), { code: "SIGNATURE_INVALID" });
+});
+
+test("rejects a different sender key even when both users use version v1", async () => {
+  const { options } = await fixture(1);
+  const other = await crypto.subtle.generateKey({
+    name: "RSA-PSS", modulusLength: 3072, publicExponent: Uint8Array.of(1, 0, 1), hash: "SHA-256",
+  }, false, ["sign", "verify"]);
+  options.trustedSigner = { userId: "bob", signingKeyId: "v1", publicKey: other.publicKey };
+  options.fetchChunk = async () => assert.fail("unexpected ciphertext request");
+  await assert.rejects(verifyDownload(options), { code: "SIGNATURE_INVALID" });
+  options.trustedSigner = { userId: "alice", signingKeyId: "v2", publicKey: signingKeys.publicKey };
+  await assert.rejects(verifyDownload(options), { code: "SIGNING_KEY_UNAVAILABLE" });
 });
 
 test("distinguishes corruption from a GCM tag failure on the last chunk", async () => {
