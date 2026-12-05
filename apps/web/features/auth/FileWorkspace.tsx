@@ -19,6 +19,7 @@ export function FileWorkspace(props: Props) {
   const [selected, setSelected] = useState("");
   const [recipient, setRecipient] = useState("");
   const [recipientFingerprint, setRecipientFingerprint] = useState("");
+  const [revokeRecipient, setRevokeRecipient] = useState("");
   const [sender, setSender] = useState("");
   const [senderFingerprint, setSenderFingerprint] = useState("");
   const [ownFingerprints, setOwnFingerprints] = useState({ encryption: "", signing: "" });
@@ -70,6 +71,10 @@ export function FileWorkspace(props: Props) {
       finally { setTimeout(() => URL.revokeObjectURL(url), 60_000); }
     }, "서명과 무결성을 확인하고 다운로드를 시작했습니다.", "download");
   }
+  function revoke(event: FormEvent) {
+    event.preventDefault(); if (!service) return;
+    void run(signal => service.revoke(selected, revokeRecipient.trim(), signal), "공유 권한을 회수했습니다. 이미 발급된 링크는 만료될 때까지 유효할 수 있습니다.");
+  }
 
   if (!service) return <p role="status">파일 서비스를 사용할 수 없습니다. API 및 저장소 설정을 확인해 주세요.</p>;
   return <section>
@@ -100,6 +105,12 @@ export function FileWorkspace(props: Props) {
       <label>발신자 서명 키 지문 <input required value={senderFingerprint} onChange={e => setSenderFingerprint(e.target.value)} /></label>
       <button disabled={busy || !selected}>검증 후 다운로드</button>
     </form>
+    {files.some(item => item.fileId === selected && item.ownerId === props.userId) && <form onSubmit={revoke}>
+      <h3>공유 권한 회수</h3>
+      <label>회수할 수신자 사용자 ID <input required value={revokeRecipient} onChange={e => setRevokeRecipient(e.target.value)} /></label>
+      <button disabled={busy || !revokeRecipient.trim()}>공유 권한 회수</button>
+      <p>이미 발급된 다운로드 링크는 만료될 때까지 유효할 수 있습니다.</p>
+    </form>}
     {message && <p role="status">{message}</p>}
   </section>;
 }

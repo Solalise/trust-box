@@ -92,3 +92,20 @@ test('oversized upload is rejected before an upload session is requested', async
     assert.equal(calls, 1);
   } finally { globalThis.fetch = originalFetch; }
 });
+
+test('revocation uses authenticated DELETE and treats only 204 as success', async () => {
+  const service = new FileService({ apiBase: 'https://api.example', supabaseUrl: 'https://supabase.example', supabaseKey: 'public-synthetic',
+    storageOrigin: 'https://storage.example', token: 'alice', userId: alice.id, keys: alice.keys, keyring: alice.keyring });
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url, options) => {
+      assert.equal(url.pathname, `/v1/files/${fileId}/permissions/${bob.id}`);
+      assert.equal(options.method, 'DELETE');
+      assert.equal(options.headers.Authorization, 'Bearer alice');
+      return new Response(null, { status: 204 });
+    };
+    await service.revoke(fileId, bob.id, new AbortController().signal);
+    globalThis.fetch = async () => new Response(null, { status: 404 });
+    await assert.rejects(service.revoke(fileId, bob.id, new AbortController().signal), /API_REQUEST_FAILED/);
+  } finally { globalThis.fetch = originalFetch; }
+});

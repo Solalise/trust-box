@@ -70,6 +70,13 @@ export class FileService {
   async list(signal: AbortSignal): Promise<FileRow[]> {
     return (await this.request<{ files: FileRow[] }>("/v1/files", signal)).files;
   }
+  async revoke(fileId: string, recipientId: string, signal: AbortSignal): Promise<void> {
+    const path = `/v1/files/${encodeURIComponent(fileId)}/permissions/${encodeURIComponent(recipientId)}`;
+    const response = await fetch(new URL(path, this.api), { method: "DELETE",
+      headers: { Authorization: `Bearer ${this.config.token}` }, signal, cache: "no-store",
+      credentials: "omit", redirect: "error" });
+    if (response.status !== 204) throw new Error("API_REQUEST_FAILED");
+  }
   async upload(file: File, signal: AbortSignal, progress: (done: number, total: number) => void): Promise<void> {
     if (!Number.isSafeInteger(file.size) || file.size < 0) throw new Error("INVALID_FILE_SIZE");
     if (file.size > MVP_MAX_PLAINTEXT_FILE_BYTES) throw new Error("FILE_TOO_LARGE");
