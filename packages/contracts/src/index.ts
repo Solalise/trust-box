@@ -5,6 +5,9 @@
 
 export type Base64 = string;
 
+/** Proposed MVP plaintext file size cap; actual memory usage may be higher. */
+export const MVP_MAX_PLAINTEXT_FILE_BYTES = 64 * 1024 * 1024;
+
 export interface PublicKeyBundle {
   encryptionPublicKeyJwk: JsonWebKey;
   signingPublicKeyJwk: JsonWebKey;
