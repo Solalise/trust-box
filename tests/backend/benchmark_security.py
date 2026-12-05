@@ -28,6 +28,7 @@ import jwt
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import rsa, padding
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from app.core.crypto import canonical, verify_completion
 from app.core.file_models import CompleteRequest
 from app.infrastructure.storage import R2Storage
@@ -50,17 +51,22 @@ def sample(size,keys,source):
     signer,alice,bob=keys
     client=MemoryObjects()
     storage=R2Storage(SimpleNamespace(r2_bucket="synthetic",r2_url_ttl_seconds=120,require_storage=lambda:None),client)
-    fek=AESGCM.generate_key(bit_length=256); aes=AESGCM(fek)
-    file_id=str(uuid4()); entries=[]; timings={name:0.0 for name in [
+    fek=AESGCM.generate_key(bit_length=256)
+    file_id=str(uuid4())
+    derive=lambda info: HKDF(algorithm=hashes.SHA256(),length=32,salt=file_id.encode(),info=info).derive(fek)
+    aes=AESGCM(derive(b"trustbox:v2:chunk-aes-gcm")); metadata_aes=AESGCM(derive(b"trustbox:v2:metadata-aes-gcm"))
+    entries=[]; timings={name:0.0 for name in [
         "reference_aes_encrypt_ms","cipher_sha256_ms","backend_seal_verify_ms",
         "reference_aes_decrypt_ms","reference_pss_sign_ms","backend_signature_verify_ms",
         "backend_schema_validate_ms","reference_oaep_wrap_two_ms","reference_oaep_unwrap_ms"]}
     total_cipher=0
-    for index,offset in enumerate(range(0,size,CHUNK)):
+    for index in range(max(1,(size+CHUNK-1)//CHUNK)):
+        offset=index*CHUNK
         plain=source[:min(CHUNK,size-offset)]
         # Unique per fresh FEK; counter is a deterministic test fixture only.
         iv=index.to_bytes(12,"big")
-        start=time.perf_counter(); cipher=aes.encrypt(iv,plain,None)
+        aad=canonical(["trustbox:file-chunk",2,file_id,index,len(plain)])
+        start=time.perf_counter(); cipher=aes.encrypt(iv,plain,aad)
         timings["reference_aes_encrypt_ms"]+=(time.perf_counter()-start)*1000
         start=time.perf_counter(); digest=hashlib.sha256(cipher).digest()
         timings["cipher_sha256_ms"]+=(time.perf_counter()-start)*1000
@@ -68,14 +74,14 @@ def sample(size,keys,source):
         start=time.perf_counter()
         storage.seal(f"staging/{file_id}/{index}",f"sealed/{file_id}/{index}",len(cipher),digest)
         timings["backend_seal_verify_ms"]+=(time.perf_counter()-start)*1000
-        start=time.perf_counter(); restored=aes.decrypt(iv,cipher,None)
+        start=time.perf_counter(); restored=aes.decrypt(iv,cipher,aad)
         timings["reference_aes_decrypt_ms"]+=(time.perf_counter()-start)*1000
         assert restored == plain
         entries.append({"index":index,"iv":B64(iv),"cipherSha256":B64(digest)})
         total_cipher+=len(cipher)
     metadata_iv=(2**96-1).to_bytes(12,"big")
-    metadata={"iv":B64(metadata_iv),"ciphertext":B64(aes.encrypt(metadata_iv,b'{"name":"synthetic"}',None))}
-    manifest={"formatVersion":1,"fileId":file_id,"plainSize":size,"chunkSize":CHUNK,"chunkCount":len(entries),
+    metadata={"iv":B64(metadata_iv),"ciphertext":B64(metadata_aes.encrypt(metadata_iv,b'{"filename":"synthetic"}',canonical(["trustbox:file-metadata",2,file_id])))}
+    manifest={"formatVersion":2,"fileId":file_id,"plainSize":size,"chunkSize":CHUNK,"chunkCount":len(entries),
         "chunks":entries,"signingKeyId":"v1","metadataSha256":B64(hashlib.sha256(canonical(metadata)).digest())}
     raw=canonical(manifest)
     start=time.perf_counter()

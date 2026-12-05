@@ -27,6 +27,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from app.core.auth import JwksVerifier
 from app.core.config import Settings
 from app.core.crypto import canonical, public_rsa, verify_completion
@@ -263,7 +264,10 @@ async def verify_live(settings,api_url,report):
             response=await network.get(get_url); require(response.status_code==200,'r2_get_failed')
             require(hashlib.sha256(response.content).digest()==base64.b64decode(data['manifest']['chunks'][0]['cipherSha256']),'download_hash_failed')
             restored=bob.encryption.decrypt(base64.b64decode(data['encryptedFek']),oaep)
-            require(AESGCM(restored).decrypt(base64.b64decode(data['manifest']['chunks'][0]['iv']),response.content,None)==b'test file','decryption_failed')
+            file_id=data['manifest']['fileId']
+            chunk_key=HKDF(algorithm=hashes.SHA256(),length=32,salt=file_id.encode(),info=b'trustbox:v2:chunk-aes-gcm').derive(restored)
+            aad=canonical(['trustbox:file-chunk',2,file_id,0,9])
+            require(AESGCM(chunk_key).decrypt(base64.b64decode(data['manifest']['chunks'][0]['iv']),response.content,aad)==b'test file','decryption_failed')
             passed('actual_r2_download_signature_hash_gcm')
             passed('completed_ciphertext_survives_staging_overwrite')
             require((await call(charlie,'GET',file_path+'/download')).status_code==404,'charlie_download_not_denied')

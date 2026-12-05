@@ -36,21 +36,28 @@ function canonical(value) {
  const restored=await vault.decryptPrivateKeyBundle('synthetic-test-password',bundle);
  let wrongPasswordRejected=false;
  try { await vault.decryptPrivateKeyBundle('wrong-password',bundle); } catch { wrongPasswordRejected=true; }
- const fek=await crypto.subtle.generateKey({name:'AES-GCM',length:256},true,['encrypt','decrypt']);
+ const fek=crypto.getRandomValues(new Uint8Array(32));
+ const fileId='00000000-0000-4000-8000-000000000099';
+ const hkdf=await crypto.subtle.importKey('raw',fek,'HKDF',false,['deriveKey']);
+ const derive=info=>crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:new TextEncoder().encode(fileId),info:new TextEncoder().encode(info)},hkdf,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+ const chunkKey=await derive('trustbox:v2:chunk-aes-gcm'), metadataKey=await derive('trustbox:v2:metadata-aes-gcm');
  const iv=crypto.getRandomValues(new Uint8Array(12));
  const metaIv=crypto.getRandomValues(new Uint8Array(12));
  const plaintext=new TextEncoder().encode('browser interoperability');
- const ciphertext=await crypto.subtle.encrypt({name:'AES-GCM',iv},fek,plaintext);
- const envelope={iv:b64(metaIv),ciphertext:b64(await crypto.subtle.encrypt({name:'AES-GCM',iv:metaIv},fek,new TextEncoder().encode('{"name":"test"}')))};
- const manifest={formatVersion:1,fileId:'00000000-0000-4000-8000-000000000099',chunkSize:8388608,
+ const aad=new TextEncoder().encode(canonical(['trustbox:file-chunk',2,fileId,0,plaintext.length]));
+ const metadataAad=new TextEncoder().encode(canonical(['trustbox:file-metadata',2,fileId]));
+ const ciphertext=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad},chunkKey,plaintext);
+ const envelope={iv:b64(metaIv),ciphertext:b64(await crypto.subtle.encrypt({name:'AES-GCM',iv:metaIv,additionalData:metadataAad},metadataKey,new TextEncoder().encode('{"filename":"test"}')))};
+ const manifest={formatVersion:2,fileId,chunkSize:8388608,
  plainSize:plaintext.length,chunkCount:1,chunks:[{index:0,iv:b64(iv),cipherSha256:b64(await crypto.subtle.digest('SHA-256',ciphertext))}],
  signingKeyId:'v1',metadataSha256:b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(canonical(envelope))))};
  const raw=new TextEncoder().encode(canonical(manifest));
  const signature=await crypto.subtle.sign({name:'RSA-PSS',saltLength:32},restored.signingPrivateKey,raw);
- const wrapped=await crypto.subtle.encrypt({name:'RSA-OAEP'},keys.encryption.publicKey,await crypto.subtle.exportKey('raw',fek));
+ const wrapped=await crypto.subtle.encrypt({name:'RSA-OAEP'},keys.encryption.publicKey,fek);
  const unwrapped=await crypto.subtle.decrypt({name:'RSA-OAEP'},restored.encryptionPrivateKey,wrapped);
- const decryptKey=await crypto.subtle.importKey('raw',unwrapped,{name:'AES-GCM'},false,['decrypt']);
- const decrypted=await crypto.subtle.decrypt({name:'AES-GCM',iv},decryptKey,ciphertext);
+ const unwrappedHkdf=await crypto.subtle.importKey('raw',unwrapped,'HKDF',false,['deriveKey']);
+ const decryptKey=await crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:new TextEncoder().encode(fileId),info:new TextEncoder().encode('trustbox:v2:chunk-aes-gcm')},unwrappedHkdf,{name:'AES-GCM',length:256},false,['decrypt']);
+ const decrypted=await crypto.subtle.decrypt({name:'AES-GCM',iv,additionalData:aad},decryptKey,ciphertext);
  if(!Buffer.from(decrypted).equals(Buffer.from(plaintext))) throw Error('roundtrip failed');
  process.stdout.write(JSON.stringify({keyring:{...pub,encryptedPrivateKeyBundle:bundle},wrongPasswordRejected,
  completion:{manifest,manifestBytes:b64(raw),signature:b64(signature),encryptedFek:b64(wrapped),recipientKeyVersion:'v1',metadataEnvelope:envelope}}));

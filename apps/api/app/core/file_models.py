@@ -23,11 +23,11 @@ def binary(value: str, length: int | None = None) -> bytes:
 class UploadRequest(ApiModel):
     plain_size: int = Field(strict=True, ge=0, le=8388608 * 10000)
     chunk_size: Literal[8388608] = 8388608
-    chunk_count: int = Field(strict=True, ge=0, le=10000)
+    chunk_count: int = Field(strict=True, ge=1, le=10000)
 
     @model_validator(mode="after")
     def sizes(self):
-        if self.chunk_count != (self.plain_size + self.chunk_size - 1) // self.chunk_size:
+        if self.chunk_count != max(1, (self.plain_size + self.chunk_size - 1) // self.chunk_size):
             raise ValueError("Invalid chunk count")
         return self
 
@@ -45,7 +45,7 @@ class Chunk(ApiModel):
 
 
 class Manifest(UploadRequest):
-    format_version: Literal[1]
+    format_version: Literal[2]
     file_id: UUID
     chunks: list[Chunk] = Field(max_length=10000)
     signing_key_id: str = Field(min_length=1, max_length=64)
@@ -94,8 +94,6 @@ class CompleteRequest(ApiModel):
             raise ValueError("Invalid metadata envelope")
         iv = self.metadata_envelope["iv"]
         binary(iv, 12)
-        if len(binary(self.metadata_envelope["ciphertext"])) < 16:
+        if not 16 <= len(binary(self.metadata_envelope["ciphertext"])) <= 65552:
             raise ValueError("Missing GCM tag")
-        if iv in {c.iv for c in self.manifest.chunks}:
-            raise ValueError("Repeated metadata nonce")
         return self

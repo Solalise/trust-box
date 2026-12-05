@@ -65,7 +65,8 @@ describe('isolated PostgreSQL migrations and RLS', {concurrency:false}, () => {
     `);
     for (const name of ['202611220001_create_user_keyrings.sql',
       '202611250001_create_share_storage_schema.sql','202611250002_add_share_permission_rls.sql',
-      '202611300001_add_share_upload_api.sql','202611300002_add_share_upload_cleanup.sql']) {
+      '202611300001_add_share_upload_api.sql','202611300002_add_share_upload_cleanup.sql',
+      '20261205121926_require_one_chunk_for_empty_files.sql']) {
       await db.exec(await readFile(resolve(root,'supabase/migrations',name),'utf8'));
     }
   });
@@ -83,6 +84,13 @@ describe('isolated PostgreSQL migrations and RLS', {concurrency:false}, () => {
   test('all migrations applied and RLS enabled',async () => {
     const result=await db.query("SELECT relrowsecurity FROM pg_class WHERE oid='public.files'::regclass");
     assert.equal(result.rows[0].relrowsecurity,true);
+  });
+  test('empty files create one chunk and zero chunks are rejected',async () => {
+    const result=await asUser(alice,tx=>tx.query('select public.create_upload(0,8388608,1) as result'));
+    const upload=result.rows[0].result;
+    const chunks=await asUser(alice,tx=>tx.query('select chunk_index from public.upload_chunks where upload_id=$1',[upload.uploadId]));
+    assert.deepEqual(chunks.rows.map(c=>c.chunk_index),[0]);
+    await expectState(()=>asUser(alice,tx=>tx.query('select public.create_upload(0,8388608,0)')),'22023');
   });
   test('duplicate initial keyring insert cannot replace existing key material', async () => {
     await expectState(() => asUser(alice, tx => tx.query(`INSERT INTO public.user_keyrings
