@@ -23,6 +23,8 @@ jobs:
         run: python -m compileall apps/api/app
       - name: Install API test dependencies
         run: python -m pip install -e 'apps/api[test]'
+      - name: Test keyring table privileges in isolated PostgreSQL
+        run: npm ci --prefix tests/e2e && node --test tests/e2e/keyring-privileges.integration.mjs
       - name: Run available crypto and upload tests
         run: |
           if [ -f tests/db/package-lock.json ]; then npm ci --prefix tests/db; fi
