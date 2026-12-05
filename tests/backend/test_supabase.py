@@ -31,6 +31,25 @@ def test_concurrent_user_isolation():
     assert all(row[1] == "test-public-key" and row[2] == "https://test.invalid/rest/v1/files?select=id" for row in seen)
 
 
+@pytest.mark.parametrize("status", [200, 201, 204])
+def test_successful_minimal_write_has_no_json_body(status):
+    async def run():
+        user = CurrentUser(user_id=uuid4(), access_token=SecretStr("test-token"))
+        async with UserDataApi(config(), user, httpx.MockTransport(lambda request: httpx.Response(status))) as client:
+            assert await client.request("POST", "user_keyrings", json={}) is None
+    asyncio.run(run())
+
+
+def test_empty_successful_read_is_still_an_upstream_error():
+    async def run():
+        user = CurrentUser(user_id=uuid4(), access_token=SecretStr("test-token"))
+        async with UserDataApi(config(), user, httpx.MockTransport(lambda request: httpx.Response(200))) as client:
+            with pytest.raises(ApiError) as error:
+                await client.request("GET", "user_keyrings")
+            assert error.value.code == ErrorCode.UPSTREAM_UNAVAILABLE
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("failure,expected", [("timeout", ErrorCode.UPSTREAM_UNAVAILABLE),
     (500, ErrorCode.UPSTREAM_UNAVAILABLE), (401, ErrorCode.UNAUTHENTICATED),
     (403, ErrorCode.FORBIDDEN), (409, ErrorCode.CONFLICT), (302, ErrorCode.UPSTREAM_UNAVAILABLE),

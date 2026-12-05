@@ -37,7 +37,11 @@ class UserDataApi:
             response = await self._client.request(method, resource, params=params, json=json,
                 headers={"Prefer": prefer} if prefer else None)
             response.raise_for_status()
-            return None if response.status_code == 204 else response.json()
+            # PostgREST's default return=minimal may send an empty 200 or 201
+            # after a successful write; that is not a JSON decoding failure.
+            if response.status_code == 204 or (method.upper() in {"POST", "PATCH", "DELETE"} and not response.content):
+                return None
+            return response.json()
         except httpx.HTTPStatusError as exc:
             code = {401: ErrorCode.UNAUTHENTICATED, 403: ErrorCode.FORBIDDEN,
                     404: ErrorCode.NOT_FOUND, 409: ErrorCode.CONFLICT}.get(exc.response.status_code, ErrorCode.UPSTREAM_UNAVAILABLE)
