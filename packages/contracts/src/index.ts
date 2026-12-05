@@ -42,6 +42,47 @@ export interface FileManifest {
   signingKeyId: string;
 }
 
+export interface UploadRequest {
+  plainSize: number;
+  chunkSize: 8388608;
+  chunkCount: number;
+}
+
+export interface MetadataEnvelope { iv: Base64; ciphertext: Base64 }
+export interface UploadCompleteRequest {
+  manifest: FileManifestV2;
+  manifestBytes: Base64;
+  signature: Base64;
+  encryptedFek: Base64;
+  recipientKeyVersion: string;
+  metadataEnvelope: MetadataEnvelope;
+}
+
+export interface UploadSessionResponse {
+  fileId: string;
+  uploadId: string;
+  expiresAt: string;
+  expiresIn: number;
+  chunks: { index: number; url: string; headers: Record<string, string> }[];
+}
+
+export interface FileListItem {
+  fileId: string;
+  ownerId: string;
+  status: "ready";
+  plainSize: number;
+  createdAt: string;
+}
+
+export interface DownloadResponse extends UploadCompleteRequest {
+  fileId: string;
+  signerUserId: string;
+  signerKeyVersion: string;
+  signingPublicKeyJwk: JsonWebKey;
+  expiresIn: number;
+  chunks: { index: number; url: string }[];
+}
+
 /** Proposed v2 file format; key-vault bundle formatVersion remains 1. */
 export interface MetadataEnvelopeV2 {
   iv: Base64;
