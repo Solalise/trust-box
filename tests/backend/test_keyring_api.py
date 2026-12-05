@@ -73,6 +73,15 @@ def test_initial_keyring_insert_never_replaces_existing(keyring_api,crypto_keys)
     assert db.row == stored
 
 
+@pytest.mark.parametrize("rows", [None, [], [None], [{"user_id": "another-user"}]])
+def test_initial_keyring_rejects_unexpected_storage_response(keyring_api,crypto_keys,rows):
+    client, db, _user = keyring_api
+    async def unexpected(*args, **kwargs):
+        return rows
+    db.request = unexpected
+    assert client.post("/v1/keyring/initial", json=payload(crypto_keys)).status_code == 503
+
+
 @pytest.mark.parametrize("change",["private","sameKey","iv","salt","plaintext","userId","keyOps","emptyVersion"])
 def test_invalid_keyring_never_persisted(keyring_api,crypto_keys,change):
     client,db,user = keyring_api

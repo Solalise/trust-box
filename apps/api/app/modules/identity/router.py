@@ -45,7 +45,8 @@ async def create_initial_keyring(payload: KeyringUpsertRequest,
     """Create only: DB uniqueness resolves concurrent requests without replacing keys."""
     data = validated_keyring_data(payload, user)
     rows = await db.request("POST", "user_keyrings", json=data, prefer="return=representation")
-    if not isinstance(rows, list) or len(rows) != 1 or str(rows[0].get("user_id")) != str(user.user_id):
+    if (not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict)
+            or str(rows[0].get("user_id")) != str(user.user_id)):
         raise ApiError(ErrorCode.UPSTREAM_UNAVAILABLE)
     return KeyringResponse(**rows[0])
 
