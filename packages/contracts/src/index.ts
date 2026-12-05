@@ -42,6 +42,33 @@ export interface FileManifest {
   signingKeyId: string;
 }
 
+/** Proposed v2 file format; key-vault bundle formatVersion remains 1. */
+export interface MetadataEnvelopeV2 {
+  iv: Base64;
+  ciphertext: Base64;
+}
+
+export interface FileManifestV2 {
+  formatVersion: 2;
+  fileId: string;
+  chunkSize: number;
+  plainSize: number;
+  chunkCount: number;
+  chunks: EncryptedChunkManifestEntry[];
+  signingKeyId: string;
+  metadataSha256: Base64;
+}
+
+/** Contract proposal only: endpoint and clients require coordinated v2 work. */
+export interface CompleteUploadRequestV2 {
+  manifest: FileManifestV2;
+  manifestBytes: Base64;
+  signature: Base64;
+  encryptedFek: Base64;
+  recipientKeyVersion: string;
+  metadataEnvelope: MetadataEnvelopeV2;
+}
+
 export interface FilePermissionEnvelope {
   fileId: string;
   recipientUserId: string;
