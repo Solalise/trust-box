@@ -22,4 +22,6 @@ PM 결정에 따라 현재 Supabase 프로젝트를 테스트에 사용하고, �
 4. RLS·인증·공개 API 권한과 Supabase Security Advisor 경고를 검토한다. 현재 authenticated 역할이 호출 가능한 `SECURITY DEFINER` 함수 경고 5건이 있으며, 각각의 호출 범위와 내부 권한 검사가 의도에 부합하는지 확인해야 한다.
 5. 백업과 복구 절차, 사용자 데이터 처리, 모니터링과 비용을 점검하고 실제 사용자에게 공개할 범위를 결정한다.
 
+테스트 계정 생성 후 Security Advisor에 유출된 비밀번호 차단 미설정 경고도 표시됐다. Supabase의 해당 기능은 [Pro 이상에서 제공](https://supabase.com/docs/guides/auth/password-security#password-strength-and-leaked-password-protection)되므로 요금제 및 대안을 검토한다.
+
 운영 전환은 이름이나 배포 한 번으로 자동 완료되지 않는다. 실제 사용자 데이터가 생긴 후에는 별도 개발·테스트 환경을 마련하는 편이 안전하다.
