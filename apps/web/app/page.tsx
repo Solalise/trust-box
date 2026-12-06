@@ -1,3 +1,5 @@
+import { AuthPanel } from "../features/auth/AuthPanel";
+
 const features = [
   "AES-256-GCM 청크 암호화",
   "RSA-OAEP 사용자별 FEK 전달",
@@ -13,7 +15,7 @@ export default function HomePage() {
       <ul>
         {features.map((feature) => <li key={feature}>{feature}</li>)}
       </ul>
-      <p className="notice">인증, 업로드, 공유, 다운로드 기능은 각 기능 브랜치에서 구현합니다.</p>
+      <AuthPanel />
     </main>
   );
 }
