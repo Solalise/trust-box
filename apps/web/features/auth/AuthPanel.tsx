@@ -54,7 +54,17 @@ export function AuthPanel() {
       const {data, error} = signup
         ? await client.auth.signUp({email, password})
         : await client.auth.signInWithPassword({email, password});
-      if (error) throw error;
+      if (error) {
+        if (signup && error.code === "email_address_not_authorized") {
+          setMessage("현재 테스트 환경에서는 이 주소로 가입 인증 메일을 보낼 수 없습니다. 팀장에게 문의해 주세요.");
+          return;
+        }
+        if (error.status === 429) {
+          setMessage("인증 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.");
+          return;
+        }
+        throw error;
+      }
       if (signup && !data.session) setMessage("가입 요청을 보냈습니다. 이메일 인증 후 로그인해 주세요.");
     } catch { setMessage("가입 또는 로그인에 실패했습니다. 입력값과 서비스 설정을 확인해 주세요."); }
     finally { setPassword(""); setBusy(false); }
