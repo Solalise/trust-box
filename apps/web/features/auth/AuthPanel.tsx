@@ -22,6 +22,8 @@ export function AuthPanel() {
   const [keyring, setKeyring] = useState<Keyring | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [keyStatus, setKeyStatus] = useState<"checking" | "new" | "existing" | "error">("checking");
+  const [checkVersion, setCheckVersion] = useState(0);
   const activeUser = useRef<string | null>(null);
   const registration = useRef<AbortController | null>(null);
 
@@ -45,6 +47,20 @@ export function AuthPanel() {
     });
     return () => { mounted = false; registration.current?.abort(); data.subscription.unsubscribe(); };
   }, [client]);
+
+  useEffect(() => {
+    if (!session || !apiBase || keys) return;
+    let cancelled = false;
+    setKeyStatus("checking");
+    setKeyring(null);
+    void loadKeyring(apiBase, session.access_token, session.user.id).then(ring => {
+      if (!cancelled && activeUser.current === session.user.id) { setKeyring(ring); setKeyStatus("existing"); }
+    }).catch(error => {
+      if (cancelled || activeUser.current !== session.user.id) return;
+      setKeyStatus(error instanceof KeyringError && error.code === "NOT_FOUND" ? "new" : "error");
+    });
+    return () => { cancelled = true; };
+  }, [session?.user.id, session?.access_token, keys, checkVersion]);
 
   async function authenticate(event: FormEvent<HTMLFormElement>, signup: boolean) {
     event.preventDefault();
@@ -72,13 +88,12 @@ export function AuthPanel() {
 
   async function unlock(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!session || !apiBase || busy) return;
+    if (!session || !keyring || keyStatus !== "existing" || busy) return;
     setBusy(true); setMessage("");
     try {
-      const ring = await loadKeyring(apiBase, session.access_token, session.user.id);
-      const unlocked = await unlockKeyring(ring, passphrase);
+      const unlocked = await unlockKeyring(keyring, passphrase);
       if (activeUser.current !== session.user.id) return;
-      setKeyring(ring); setKeys(unlocked);
+      setKeys(unlocked);
       setMessage("개인키를 이 브라우저에서 잠금 해제했습니다.");
     } catch (error) {
       if (activeUser.current !== session.user.id) return;
@@ -92,7 +107,7 @@ export function AuthPanel() {
   }
 
   async function registerInitial() {
-    if (!session || !apiBase || busy || !passphrase) return;
+    if (!session || !apiBase || keyStatus !== "new" || busy || !passphrase) return;
     const controller = new AbortController();
     registration.current = controller;
     setBusy(true); setMessage("");
@@ -103,6 +118,7 @@ export function AuthPanel() {
       setKeyring(ring); setKeys(unlocked); setMessage("새 개인키를 생성하고 안전하게 등록했습니다.");
     } catch (error) {
       if (activeUser.current !== session.user.id || controller.signal.aborted) return;
+      setKeyStatus("error");
       setMessage(error instanceof KeyringError && error.code === "CONFLICT"
         ? "이미 등록된 키가 있습니다. 기존 키 암호로 잠금 해제해 주세요."
         : "등록 결과를 확인하지 못했습니다. 다시 생성하기 전에 기존 키 암호로 잠금 해제를 시도해 주세요.");
@@ -122,12 +138,18 @@ export function AuthPanel() {
   );
   return (
     <section><h2>내 계정</h2><p>{session.user.email}</p>
-      {!keys ? <form onSubmit={event => void unlock(event)}>
+      {!keys && keyStatus === "checking" && <p role="status">등록된 개인키를 확인하고 있습니다.</p>}
+      {!keys && keyStatus === "error" && <div>
+        <p>개인키 등록 여부를 확인하지 못했습니다. 연결을 확인한 뒤 다시 시도해 주세요.</p>
+        <button type="button" onClick={() => { setMessage(""); setCheckVersion(v => v + 1); }}>다시 확인</button>
+      </div>}
+      {!keys && (keyStatus === "new" || keyStatus === "existing") && <form onSubmit={event => { event.preventDefault(); if (keyStatus === "new") void registerInitial(); else void unlock(event); }}>
+        <p>{keyStatus === "new" ? "처음 이용하시네요. 파일을 보호할 개인키와 잠금 암호를 만들어 주세요." : "이 계정에 등록된 개인키가 있습니다. 기존에 설정한 잠금 암호를 입력해 주세요."}</p>
         <label>개인키 잠금 암호 <input type="password" required value={passphrase} onChange={event => setPassphrase(event.target.value)} /></label>
-        <button disabled={busy}>개인키 잠금 해제</button>
-        <button type="button" disabled={busy || !passphrase} onClick={() => void registerInitial()}>처음 키 만들기</button>
-        <p>처음 이용할 때만 키를 만드세요. 이 암호를 잊으면 파일을 열 수 없습니다.</p>
-      </form> : <p>개인키 잠금 해제됨 · 키 버전 {keyring?.keyVersion}</p>}
+        <button disabled={busy || !passphrase}>{keyStatus === "new" ? "개인키 만들고 시작하기" : "개인키 잠금 해제"}</button>
+        <p>로그인 비밀번호와 다른 암호를 사용할 수 있습니다. 개인키 잠금 암호를 잊으면 기존 파일을 열 수 없습니다.</p>
+      </form>}
+      {keys && <p>개인키 잠금 해제됨 · 키 버전 {keyring?.keyVersion}</p>}
       {keys && keyring && storageOrigin && <FileWorkspace token={session.access_token} userId={session.user.id} keys={keys} keyring={keyring}
         apiBase={apiBase} supabaseUrl={supabaseUrl!} supabaseKey={supabaseKey!} storageOrigin={storageOrigin} />}
       {keys && !storageOrigin && <p>암호화 저장소 주소 설정이 필요합니다.</p>}
