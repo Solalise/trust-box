@@ -127,7 +127,7 @@ export function AuthPanel() {
 
   if (!client || !apiBase) return <p role="status">로그인 서비스를 설정하는 중입니다.</p>;
   if (!session) return (
-    <section><h2>로그인</h2>
+    <section className="auth-card"><p className="eyebrow">SECURE FILE SHARING</p><h1>TrustBox</h1><p className="auth-lead">파일을 안전하게 보관하고 공유하세요.</p><h2>로그인</h2>
       <form onSubmit={event => void authenticate(event, false)}>
         <label>이메일 <input type="email" required value={email} onChange={event => setEmail(event.target.value)} /></label>
         <label>로그인 비밀번호 <input type="password" required value={password} onChange={event => setPassword(event.target.value)} /></label>
@@ -136,8 +136,11 @@ export function AuthPanel() {
       </form>{message && <p role="status">{message}</p>}
     </section>
   );
+  if (keys && keyring && storageOrigin) return <FileWorkspace token={session.access_token} userId={session.user.id} keys={keys} keyring={keyring}
+    apiBase={apiBase} supabaseUrl={supabaseUrl!} supabaseKey={supabaseKey!} storageOrigin={storageOrigin} email={session.user.email ?? "계정"}
+    onSignOut={() => { registration.current?.abort(); activeUser.current = null; setKeys(null); setKeyring(null); void client.auth.signOut(); }} />;
   return (
-    <section><h2>내 계정</h2><p>{session.user.email}</p>
+    <section className="auth-card"><p className="eyebrow">SECURE FILE SHARING</p><h1>TrustBox</h1><h2>내 계정</h2><p>{session.user.email}</p>
       {!keys && keyStatus === "checking" && <p role="status">등록된 개인키를 확인하고 있습니다.</p>}
       {!keys && keyStatus === "error" && <div>
         <p>개인키 등록 여부를 확인하지 못했습니다. 연결을 확인한 뒤 다시 시도해 주세요.</p>
@@ -150,8 +153,6 @@ export function AuthPanel() {
         <p>파일 보호 암호는 자동 생성된 개인키를 잠그는 데 사용됩니다. 로그인 비밀번호와 다르게 설정할 수 있습니다. 이 암호를 잊으면 기존 파일을 열 수 없습니다.</p>
       </form>}
       {keys && <p>개인키 잠금 해제됨 · 키 버전 {keyring?.keyVersion}</p>}
-      {keys && keyring && storageOrigin && <FileWorkspace token={session.access_token} userId={session.user.id} keys={keys} keyring={keyring}
-        apiBase={apiBase} supabaseUrl={supabaseUrl!} supabaseKey={supabaseKey!} storageOrigin={storageOrigin} />}
       {keys && !storageOrigin && <p>암호화 저장소 주소 설정이 필요합니다.</p>}
       <button type="button" onClick={() => { registration.current?.abort(); activeUser.current = null; setKeys(null); setKeyring(null); void client.auth.signOut(); }}>로그아웃</button>
       {message && <p role="status">{message}</p>}
