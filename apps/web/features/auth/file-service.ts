@@ -9,6 +9,7 @@ import { createEncryptedChunkPut, type SignedPutTarget } from "../upload/chunk-t
 import type { Keyring } from "./keyring";
 
 type FileRow = { fileId: string; ownerId: string; plainSize: number; createdAt: string };
+export const FILE_PAGE_SIZE = 50;
 type Descriptor = { fileId: string; signerUserId: string; signerKeyVersion: string; signingPublicKeyJwk: JsonWebKey;
   manifest: FileManifestV2; manifestBytes: string; signature: string; encryptedFek: string; recipientKeyVersion: string;
   metadataEnvelope: MetadataEnvelopeV2; expiresIn: number; chunks: { index: number; url: string }[] };
@@ -67,8 +68,14 @@ export class FileService {
     if (!response.ok) throw new Error("API_REQUEST_FAILED");
     return response.json() as Promise<T>;
   }
+  async listPage(signal: AbortSignal, offset = 0): Promise<{ files: FileRow[]; hasNext: boolean }> {
+    if (!Number.isSafeInteger(offset) || offset < 0) throw new Error("INVALID_PAGE_OFFSET");
+    const result = await this.request<{ files: FileRow[] }>(`/v1/files?limit=${FILE_PAGE_SIZE + 1}&offset=${offset}`, signal);
+    if (!Array.isArray(result.files)) throw new Error("INVALID_FILE_LIST");
+    return { files: result.files.slice(0, FILE_PAGE_SIZE), hasNext: result.files.length > FILE_PAGE_SIZE };
+  }
   async list(signal: AbortSignal): Promise<FileRow[]> {
-    return (await this.request<{ files: FileRow[] }>("/v1/files", signal)).files;
+    return (await this.listPage(signal)).files;
   }
   async revoke(fileId: string, recipientId: string, signal: AbortSignal): Promise<void> {
     const path = `/v1/files/${encodeURIComponent(fileId)}/permissions/${encodeURIComponent(recipientId)}`;

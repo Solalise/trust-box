@@ -1,5 +1,5 @@
 /** User-facing errors must not expose signed URLs, keys or upstream responses. */
-export function fileErrorMessage(error: unknown, operation?: "download"): string {
+export function fileErrorMessage(error: unknown, operation?: "download" | "upload"): string {
   const code = error instanceof Error ? error.message : "";
   if (code === "RECIPIENT_FINGERPRINT_MISMATCH") return "수신자 ID 또는 암호화 키 지문이 일치하지 않습니다. 별도 경로로 다시 확인해 주세요.";
   if (code === "SIGNER_FINGERPRINT_MISMATCH") return "발신자 ID 또는 서명 키 지문이 일치하지 않습니다. 별도 경로로 다시 확인해 주세요.";

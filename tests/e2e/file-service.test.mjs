@@ -109,3 +109,36 @@ test('revocation uses authenticated DELETE and treats only 204 as success', asyn
     await assert.rejects(service.revoke(fileId, bob.id, new AbortController().signal), /API_REQUEST_FAILED/);
   } finally { globalThis.fetch = originalFetch; }
 });
+
+test('file pages request one extra row and advance the API offset', async () => {
+  const service = new FileService({ apiBase: 'https://api.example', supabaseUrl: 'https://supabase.example', supabaseKey: 'public-synthetic',
+    storageOrigin: 'https://storage.example', token: 'alice', userId: alice.id, keys: alice.keys, keyring: alice.keyring });
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async url => {
+      assert.equal(url.searchParams.get('limit'), '51');
+      const offset = Number(url.searchParams.get('offset'));
+      return json({ files: Array.from({ length: offset === 0 ? 51 : 1 }, (_, i) => ({ fileId: String(offset + i) })) });
+    };
+    const first = await service.listPage(new AbortController().signal, 0);
+    assert.equal(first.files.length, 50); assert.equal(first.hasNext, true);
+    const second = await service.listPage(new AbortController().signal, 50);
+    assert.equal(second.files[0].fileId, '50'); assert.equal(second.hasNext, false);
+    await assert.rejects(service.listPage(new AbortController().signal, -1), /INVALID_PAGE_OFFSET/);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('canceling an upload aborts the in-flight session request', async () => {
+  const service = new FileService({ apiBase: 'https://api.example', supabaseUrl: 'https://supabase.example', supabaseKey: 'public-synthetic',
+    storageOrigin: 'https://storage.example', token: 'alice', userId: alice.id, keys: alice.keys, keyring: alice.keyring });
+  const originalFetch = globalThis.fetch;
+  const controller = new AbortController();
+  try {
+    globalThis.fetch = async (_url, options) => new Promise((_resolve, reject) => {
+      options.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
+    });
+    const pending = service.upload(new File(['test'], 'test.txt'), controller.signal, () => {});
+    controller.abort();
+    await assert.rejects(pending, { name: 'AbortError' });
+  } finally { globalThis.fetch = originalFetch; }
+});
