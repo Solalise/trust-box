@@ -101,7 +101,7 @@ export function AuthPanel() {
       setMessage(error instanceof KeyringError && error.code === "NOT_FOUND"
         ? "등록된 키가 없습니다. 처음 키 만들기를 눌러 주세요."
         : error instanceof KeyringError && error.code === "UNLOCK_FAILED"
-          ? "키 암호가 틀렸거나 키 데이터가 손상되었습니다."
+          ? "파일 보호 암호가 틀렸거나 키 데이터가 손상되었습니다."
           : "키를 불러오지 못했습니다. 서버 연결을 확인해 주세요.");
     } finally { setPassphrase(""); setBusy(false); }
   }
@@ -120,8 +120,8 @@ export function AuthPanel() {
       if (activeUser.current !== session.user.id || controller.signal.aborted) return;
       setKeyStatus("error");
       setMessage(error instanceof KeyringError && error.code === "CONFLICT"
-        ? "이미 등록된 키가 있습니다. 기존 키 암호로 잠금 해제해 주세요."
-        : "등록 결과를 확인하지 못했습니다. 다시 생성하기 전에 기존 키 암호로 잠금 해제를 시도해 주세요.");
+        ? "이미 등록된 키가 있습니다. 기존 파일 보호 암호로 잠금 해제해 주세요."
+        : "등록 결과를 확인하지 못했습니다. 다시 생성하기 전에 기존 파일 보호 암호로 잠금 해제를 시도해 주세요.");
     } finally { if (registration.current === controller) registration.current = null; setPassphrase(""); setBusy(false); }
   }
 
@@ -144,10 +144,10 @@ export function AuthPanel() {
         <button type="button" onClick={() => { setMessage(""); setCheckVersion(v => v + 1); }}>다시 확인</button>
       </div>}
       {!keys && (keyStatus === "new" || keyStatus === "existing") && <form onSubmit={event => { event.preventDefault(); if (keyStatus === "new") void registerInitial(); else void unlock(event); }}>
-        <p>{keyStatus === "new" ? "처음 이용하시네요. 파일을 보호할 개인키와 잠금 암호를 만들어 주세요." : "이 계정에 등록된 개인키가 있습니다. 기존에 설정한 잠금 암호를 입력해 주세요."}</p>
-        <label>개인키 잠금 암호 <input type="password" required value={passphrase} onChange={event => setPassphrase(event.target.value)} /></label>
+        <p>{keyStatus === "new" ? "파일 보호 암호를 정해 주세요. 개인키는 브라우저에서 자동으로 생성됩니다." : "이 계정에 등록된 개인키가 있습니다. 전에 설정한 파일 보호 암호를 입력해 주세요."}</p>
+        <label>파일 보호 암호 <input type="password" required value={passphrase} onChange={event => setPassphrase(event.target.value)} /></label>
         <button disabled={busy || !passphrase}>{keyStatus === "new" ? "개인키 만들고 시작하기" : "개인키 잠금 해제"}</button>
-        <p>로그인 비밀번호와 다른 암호를 사용할 수 있습니다. 개인키 잠금 암호를 잊으면 기존 파일을 열 수 없습니다.</p>
+        <p>파일 보호 암호는 자동 생성된 개인키를 잠그는 데 사용됩니다. 로그인 비밀번호와 다르게 설정할 수 있습니다. 이 암호를 잊으면 기존 파일을 열 수 없습니다.</p>
       </form>}
       {keys && <p>개인키 잠금 해제됨 · 키 버전 {keyring?.keyVersion}</p>}
       {keys && keyring && storageOrigin && <FileWorkspace token={session.access_token} userId={session.user.id} keys={keys} keyring={keyring}
